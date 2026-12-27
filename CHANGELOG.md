@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.3.0 — Lumilith Rebrand, GPU Effects, Double Exposure, LUM_ Naming & One-Handed Settings
+
+### Features Added
+- **Full Lumilith Rebrand**: Renamed package & `applicationId` to `com.lumilith.camera`, updated icons, GitHub Pages, docs, and storage to `DCIM/Lumilith` and `Documents/Lumilith/Preferences/lumilith_preferences.json` (while preserving read-only legacy Halide fallback reads).
+- **Short Capture Filenames**: Photos now save as `LUM_P_YYMMDDHHmmss.jpg` / `.dng` and videos as `LUM_V_YYMMDDHHmmss.mp4`.
+- **Rebrand Launch Notice**: Removed the shutter splash animation and added a one-time animated dialog transitioning from the legacy Halide mark and wordmark to Lumilith.
+- **GPU Effects Category**: Added **Effects** inside Film Stock Explorer with **Bayer Dither**, vibrant special-character **ASCII Art**, and real-time **Blob Tracking**, rendered live on the GPU for viewfinder, stills, and video.
+- **Double Exposure Mode (`2X`)**: Photo-mode toggle with live translucent ghost overlay of Frame 1 and `SCREEN`, `AVG`, and `ADD` blend modes.
+
+### UX & Storage Improvements
+- **Single-Handed Settings**: Moved the Back control into the bottom thumb navigation bar and shifted content into the lower thumb arc with larger touch targets.
+- **True Filesystem Deletion**: Deleting from the app gallery removes companion `.dng` / `.gcsv` / `.json` sidecars and MediaStore entries, using Android 11+ `MediaStore.createDeleteRequest` confirmation when needed.
+
 ## v0.2.9 — Spotlight Coach Marks, Video Format Toggle, Dolly Sheet, Landscape Scopes & Documents Backup
 
 ### Features Added
@@ -10,7 +23,7 @@
 - **Film Stock Explorer `USE FILM` Button**: Added a centered `USE FILM` pill between `FAVORITE` and `DETAILS` (`12dp` spacing) that applies the stock and returns directly to the shutter screen.
 
 ### Issues Fixed
-- **Preferences Backup Moved to `Documents/Halide/Preferences`**: Android 13+ Scoped Storage blocks writing `application/json` files inside `DCIM/`. Saving now targets `Documents/Halide/Preferences/halide_preferences.json`, with legacy read fallback from `DCIM/Halide/Preferences/`.
+- **Preferences Backup Moved to `Documents/Lumilith/Preferences`**: Android 13+ Scoped Storage blocks writing `application/json` files inside `DCIM/`. Saving now targets `Documents/Lumilith/Preferences/lumilith_preferences.json`, with legacy read fallback from `DCIM/Lumilith/Preferences/`.
 - **Telemetry Strip Missing in Landscape**: Kept the telemetry strip horizontal in true landscape (`effectiveOrientationDeg = 0`) and switched portrait-locked sideways rendering to a layout-swapped rotation modifier so it always renders across the full viewfinder width.
 - **Dolly Settings Persistence**: Wired `Studio -> Moves` and the viewfinder Dolly sheet through `SettingsStore` so configured parameters persist and run reliably.
 
@@ -25,7 +38,7 @@
 
 ### Features Added
 - **First-Launch Coach Marks**: Added a skippable 4-step tour introducing the top bar, Film Stock Explorer, format/mode/camera row, and zoom/shutter controls, with **Replay Camera Guide** in `Settings -> General`.
-- **Share Halide**: Added a **Share Halide** row in `Settings -> General` launching the Android Share Sheet with the GitHub Pages link and short description for WhatsApp, Facebook, Instagram, Telegram, and other apps.
+- **Share Lumilith**: Added a **Share Lumilith** row in `Settings -> General` launching the Android Share Sheet with the GitHub Pages link and short description for WhatsApp, Facebook, Instagram, Telegram, and other apps.
 - **Video-Mode Dolly Shortcut**: Replaced `A / B / PULL` focus-pull buttons with a single **DOLLY / STOP** toggle plus a small gear icon that opens `Settings -> Studio` (Moves) directly.
 
 ### UX Improvements
@@ -42,14 +55,14 @@
 
 ### Features Added
 - **Front/Rear Camera Switcher**: Added a borderless swap-lens toggle to the right of the zoom selector pill for quick switching between primary rear and front sensors.
-- **Preferences & Favorite Film Stock Backup (`DCIM/Halide/Preferences`)**: Automatically saves user preferences, slate info, and favorite/recent film stocks to `DCIM/Halide/Preferences/halide_preferences.json`, auto-restores on fresh install or upgrade, and includes a manual **Restore / Retry Restore** setting (with document-picker fallback for Android 11+ scoped storage) plus **Save Now** inside `Settings -> General`.
+- **Preferences & Favorite Film Stock Backup (`DCIM/Lumilith/Preferences`)**: Automatically saves user preferences, slate info, and favorite/recent film stocks to `DCIM/Lumilith/Preferences/lumilith_preferences.json`, auto-restores on fresh install or upgrade, and includes a manual **Restore / Retry Restore** setting (with document-picker fallback for Android 11+ scoped storage) plus **Save Now** inside `Settings -> General`.
 - **Still Capture Format Selector (`JPG` / `RAW` / `RAW+JPG`)**: Added a compact left-aligned format popover (defaulting to high-resolution `JPG`) synced with DNG capture settings.
 - **White Balance Top-Bar Control**: Replaced Exposure in the top bar with a White Balance quick strip featuring Kelvin preset pills and a Cold-to-Warm gradient slider.
 
 ### Issues Fixed
 - **Top-Aligned Live Camera & Aspect-Ratio Framing**: Anchored the OpenGL preview viewport (`vy = sh - vh`), shared `TapFocusMapper` viewport math (`vy = 0f`), framing guide box, and tap-to-focus coordinate mapping flush beneath the top bar across `FULL`, `16:9`, `4:3`, and `1:1` aspect ratios.
 - **Consistent Film Stock Explorer Alignment**: Aligned the full-screen film stock explorer live feed, top bar height (`54dp`), sample preview, and rule-of-thirds overlay to match the main camera viewfinder without vertical shifting.
-- **Legacy Gallery Photo Recovery**: Reconciled `DCIM/Halide` via MediaStore so photos captured by older app versions remain visible after upgrading.
+- **Legacy Gallery Photo Recovery**: Reconciled `DCIM/Lumilith` via MediaStore so photos captured by older app versions remain visible after upgrading.
 
 ### UX Improvements
 - **Portrait-Locked UI with Tilt-Rotating Telemetry Strip**: Kept the interface locked to portrait while smoothly rotating only the borderless, taller telemetry strip to follow phone orientation.
@@ -88,8 +101,8 @@
 
 ## v0.1.4 — Titanium Shutter Identity, Barlow Condensed UI & Expanding Iris Splash
 
-- **Titanium 7-Blade Shutter Brand Identity**: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and `HALIDE` tracked calibration lockup.
-- **Mechanical Expanding Iris Launch Splash (`ShutterSplashOverlay`)**: Added a native dark splash transition that settles briefly on the `HALIDE` lockup, then expands and twists its 7 articulated titanium blades smoothly outward to reveal the live illuminated Camera2 viewfinder (`MainViewModel.splashCompleted`, `ANIMATOR_DURATION_SCALE` compliant).
+- **Titanium 7-Blade Shutter Brand Identity**: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and `LUMILITH` tracked calibration lockup.
+- **Mechanical Expanding Iris Launch Splash (`ShutterSplashOverlay`)**: Added a native dark splash transition that settles briefly on the `LUMILITH` lockup, then expands and twists its 7 articulated titanium blades smoothly outward to reveal the live illuminated Camera2 viewfinder (`MainViewModel.splashCompleted`, `ANIMATOR_DURATION_SCALE` compliant).
 - **Barlow Condensed Uppercase Instrument Typography**: Unified rangefinder labels, canister stamps, optical telemetry (`tnum` `1/100S F/1.8 ISO 200 EV +2.0`), focal ladder (`15 [23] 46 100`), dials, and sheet controls on `Barlow Condensed` uppercase while keeping markdown body text readable.
 
 ## v0.1.3 — Brass & Anodized Obsidian Rangefinder Overhaul
@@ -103,7 +116,7 @@
 
 ## v0.1.2 — GitHub Issues Error Reporter & Crash Guard
 
-- Added in-app sanitized bug & feedback reporting (`FeedbackSheet`) opening structured GitHub Issues (`sunjoy88/halide`) and uncaught-crash recovery banner (`CrashRecorder`, `DiagnosticsSanitizer`).
+- Added in-app sanitized bug & feedback reporting (`FeedbackSheet`) opening structured GitHub Issues (`sunjoy88/lumilith`) and uncaught-crash recovery banner (`CrashRecorder`, `DiagnosticsSanitizer`).
 - Added translucent smoked-glass overlay menus with automatic outside-tap dismissal.
 
 ## v0.1.1 — Tap-to-Focus AF Lock, LUT Previews & Stream Lifecycle Fix

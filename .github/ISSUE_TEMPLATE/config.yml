@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Halide Project Website & Docs
-    url: https://sunjoy88.github.io/halide/
+  - name: Lumilith Project Website & Docs
+    url: https://sunjoy88.github.io/lumilith/
     about: Features, architecture overview, and guides
-  - name: Latest Halide APK Releases
-    url: https://github.com/sunjoy88/halide/releases/latest
-    about: Download prebuilt Halide APKs and check release notes
+  - name: Latest Lumilith APK Releases
+    url: https://github.com/sunjoy88/lumilith/releases/latest
+    about: Download prebuilt Lumilith APKs and check release notes

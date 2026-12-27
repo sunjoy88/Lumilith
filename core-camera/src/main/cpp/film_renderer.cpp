@@ -410,7 +410,7 @@ void main() {
 }
 )";
 
-// Pass 3: M-Film composite or Pro Log composite + LUT + correlated grain + viewfinder scopes.
+// Pass 3: Lumilith composite or Pro Log composite + LUT + correlated grain + viewfinder scopes.
 const char* kCompositeFs = R"(#version 300 es
 precision highp float;
 precision mediump sampler3D;
@@ -461,6 +461,7 @@ uniform int uZebras;
 uniform float uZebraHi;
 uniform int uPeaking;
 uniform float uPeakGain;
+uniform int uEffectMode; // 0=off, 1=Bayer dither, 2=vibrant ASCII, 3=blob tracking
 
 float log10f(float x) {
     return log(max(x, 1e-6)) * 0.4342944819;
@@ -513,7 +514,7 @@ float hash21(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
-// Correlated clumped noise mimicking M-Film GRAIN_TAP multi-tap spatial correlation.
+// Correlated clumped noise mimicking Lumilith GRAIN_TAP multi-tap spatial correlation.
 float smoothClumpNoise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
@@ -749,6 +750,195 @@ void main() {
         }
     }
 
+    // Real-time GPU creative effects (run identically in viewfinder, stills, and video).
+    if (uEffectMode == 1) {
+        // 1) Ordered 8x8 Bayer color dither with crisp pixel block feel
+        float block = clamp(floor(min(uOutRes.x, uOutRes.y) / 260.0), 2.0, 6.0);
+        vec2 px = floor(gl_FragCoord.xy / block);
+        vec2 cellUv = (px * block + 0.5 * block) / max(uOutRes, vec2(1.0));
+        vec2 uvSnap = clamp(vUv + (cellUv - vScreenUv) * 0.85, vec2(0.0), vec2(1.0));
+        vec3 base = texture(uLinearTex, uvSnap).rgb * uLinearScale * effGain;
+        base = clamp(base / (base + vec3(0.42)), 0.0, 1.0);
+        base = pow(base, vec3(1.0 / 2.2));
+        // Slight saturation/contrast punch so dithered blocks pop vividly
+        float l = dot(base, vec3(0.2126, 0.7152, 0.0722));
+        base = clamp(mix(vec3(l), base, 1.28) * 1.12 - 0.04, 0.0, 1.0);
+
+        ivec2 b = ivec2(mod(px, 8.0));
+        int idx = b.x + b.y * 8;
+        int bayerVal = 0;
+        // Recursive 8x8 Bayer threshold in [0..63] via bit interleaving
+        int x = b.x ^ b.y;
+        int y = b.y;
+        bayerVal = (((y & 1) << 5) | ((x & 1) << 4) |
+                    (((y >> 1) & 1) << 3) | (((x >> 1) & 1) << 2) |
+                    (((y >> 2) & 1) << 1) | ((x >> 2) & 1));
+        float thr = (float(bayerVal) + 0.5) / 64.0 - 0.5;
+        float levels = 3.0;
+        vec3 dithered = floor(clamp(base + vec3(thr * 0.42), 0.0, 1.0) * levels + 0.5) / levels;
+        // Deep obsidian shadow bed & warm cream highlights
+        outc = mix(vec3(0.04, 0.04, 0.05), vec3(0.98, 0.96, 0.91), dithered);
+    } else if (uEffectMode == 2) {
+        // 2) Vibrant color ASCII Art using special characters: . : / \ = + * % # @
+        vec2 cellPx = vec2(max(floor(min(uOutRes.x, uOutRes.y) / 96.0), 7.0));
+        cellPx.y = floor(cellPx.x * 1.32);
+        vec2 cellIdx = floor(gl_FragCoord.xy / cellPx);
+        vec2 cellLocal = fract(gl_FragCoord.xy / cellPx);
+        vec2 cellCenterScreen = (cellIdx + 0.5) * cellPx / max(uOutRes, vec2(1.0));
+        vec2 sampleUv = clamp(vUv + (cellCenterScreen - vScreenUv) * 0.92, vec2(0.0), vec2(1.0));
+
+        vec3 rawCell = texture(uLinearTex, sampleUv).rgb * uLinearScale * effGain;
+        vec3 tone = pow(clamp(rawCell / (rawCell + vec3(0.36)), 0.0, 1.0), vec3(1.0 / 2.2));
+        float lum = clamp(dot(tone, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+
+        // Boost color vibrancy per glyph while preserving scene hue
+        float maxC = max(tone.r, max(tone.g, tone.b));
+        float minC = min(tone.r, min(tone.g, tone.b));
+        vec3 vivid = mix(vec3(lum), tone, 1.85);
+        vivid = max(vivid, vec3(0.0));
+        float peak = max(vivid.r, max(vivid.g, vivid.b));
+        if (peak > 1e-4) {
+            vivid = mix(vivid, vivid / peak, 0.65);
+        }
+        // Subtle neon rainbow floor when scene is nearly monochrome
+        if (maxC - minC < 0.08) {
+            float hueT = fract(lum * 1.7 + dot(cellIdx, vec2(0.031, 0.047)));
+            vec3 synth = 0.55 + 0.45 * cos(6.28318 * (hueT + vec3(0.0, 0.33, 0.67)));
+            vivid = mix(vivid, synth, 0.55);
+        }
+
+        // Map pixel to 5x7 glyph bitmap coordinates (flip Y so row 0 is top)
+        int gx = int(floor(cellLocal.x * 5.0));
+        int gy = int(floor((1.0 - cellLocal.y) * 7.0));
+        float ink = 0.0;
+        if (gx >= 0 && gx < 5 && gy >= 0 && gy < 7) {
+            // 10 special-character bitmasks (each row is 5 bits, packed LSB->MSB per row)
+            int charIdx = int(clamp(floor(lum * 10.0), 0.0, 9.0));
+            int rowMask = 0;
+            if (charIdx == 0) {
+                // '.'
+                rowMask = (gy == 5) ? 4 : 0;
+            } else if (charIdx == 1) {
+                // ':'
+                rowMask = (gy == 2 || gy == 5) ? 4 : 0;
+            } else if (charIdx == 2) {
+                // '/'
+                rowMask = (gy == 1) ? 1 : (gy == 2) ? 2 : (gy == 3) ? 4 : (gy == 4) ? 8 : (gy == 5) ? 16 : 0;
+            } else if (charIdx == 3) {
+                // '\'
+                rowMask = (gy == 1) ? 16 : (gy == 2) ? 8 : (gy == 3) ? 4 : (gy == 4) ? 2 : (gy == 5) ? 1 : 0;
+            } else if (charIdx == 4) {
+                // '='
+                rowMask = (gy == 2 || gy == 4) ? 31 : 0;
+            } else if (charIdx == 5) {
+                // '+'
+                rowMask = (gy == 3) ? 31 : (gy >= 1 && gy <= 5) ? 4 : 0;
+            } else if (charIdx == 6) {
+                // '*'
+                rowMask = (gy == 1 || gy == 5) ? 21 : (gy == 2 || gy == 4) ? 14 : (gy == 3) ? 31 : 0;
+            } else if (charIdx == 7) {
+                // '%'
+                rowMask = (gy == 1) ? 25 : (gy == 2) ? 26 : (gy == 3) ? 4 : (gy == 4) ? 11 : (gy == 5) ? 19 : 0;
+            } else if (charIdx == 8) {
+                // '#'
+                rowMask = (gy == 2 || gy == 4) ? 31 : (gy >= 1 && gy <= 5) ? 10 : 0;
+            } else {
+                // '@'
+                rowMask = (gy == 0 || gy == 6) ? 14 : (gy == 1 || gy == 5) ? 17 : (gy == 2) ? 23 : (gy == 3) ? 21 : (gy == 4) ? 22 : 0;
+            }
+            ink = float((rowMask >> (4 - gx)) & 1);
+        }
+        vec3 bgBed = vec3(0.03, 0.035, 0.05) + vivid * 0.08 * lum;
+        vec3 fgCol = vivid * mix(0.65, 1.35, lum);
+        outc = clamp(mix(bgBed, fgCol, ink), 0.0, 1.0);
+    } else if (uEffectMode == 3) {
+        // 3) Real-time Blob Tracking overlay with bounding brackets, crosshairs & node links
+        vec3 darkFeed = pow(clamp(rgb * effGain / (rgb * effGain + vec3(0.45)), 0.0, 1.0), vec3(1.0 / 2.2));
+        float feedL = dot(darkFeed, vec3(0.2126, 0.7152, 0.0722));
+        // Subtle stylized cool-obsidian camera monitor feed
+        vec3 styled = mix(vec3(feedL * 0.78), darkFeed, 0.42) * vec3(0.86, 0.92, 0.99);
+        float scan = 0.95 + 0.05 * sin(gl_FragCoord.y * 0.85);
+        styled *= scan;
+
+        // Coarse tracking grid in UV space so boxes lock tightly to moving objects
+        vec2 grid = vec2(9.0, 12.0);
+        if (uOutRes.x > uOutRes.y) {
+            grid = vec2(12.0, 9.0);
+        }
+        vec2 gPos = vUv * grid;
+        vec2 cell = floor(gPos);
+        vec2 local = fract(gPos);
+        vec2 invGrid = 1.0 / grid;
+
+        float bestScore = 0.0;
+        vec2 bestCenter = vec2(-1.0);
+        float cLum = dot(texture(uLinearTex, clamp((cell + 0.5) * invGrid, vec2(0.0), vec2(1.0))).rgb * uLinearScale * effGain, vec3(0.2126, 0.7152, 0.0722));
+        float cNorm = clamp(cLum / (cLum + 0.42), 0.0, 1.0);
+
+        float isLocalMax = 1.0;
+        vec2 linkTo = vec2(-1.0);
+        float secondScore = 0.0;
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                vec2 nCell = cell + vec2(float(dx), float(dy));
+                vec2 nUv = clamp((nCell + 0.5) * invGrid, vec2(0.0), vec2(1.0));
+                float nLum = dot(texture(uLinearTex, nUv).rgb * uLinearScale * effGain, vec3(0.2126, 0.7152, 0.0722));
+                float nNorm = clamp(nLum / (nLum + 0.42), 0.0, 1.0);
+                if (nNorm > cNorm + 0.015) {
+                    isLocalMax = 0.0;
+                }
+                if (nNorm > secondScore) {
+                    secondScore = nNorm;
+                    linkTo = nCell + 0.5;
+                }
+                if (nNorm > bestScore) {
+                    bestScore = nNorm;
+                    bestCenter = nCell + 0.5;
+                }
+            }
+        }
+
+        vec3 cyan = vec3(0.22, 0.74, 0.97);
+        vec3 amber = vec3(0.96, 0.65, 0.14);
+        outc = styled;
+
+        // Subtle grid hairline inside bright motion/salience zones
+        if (cNorm > 0.34) {
+            float borderThin = step(0.965, max(abs(local.x - 0.5) * 2.0, abs(local.y - 0.5) * 2.0));
+            outc = mix(outc, cyan * 0.65, borderThin * 0.35);
+        }
+
+        // Draw crisp tracking box brackets + center crosshair on detected salient blobs
+        if (cNorm > 0.46 && isLocalMax > 0.5) {
+            vec2 d = abs(local - 0.5);
+            float onEdge = step(0.41, max(d.x, d.y)) * step(max(d.x, d.y), 0.465);
+            float inCorner = step(0.24, min(d.x, d.y));
+            float bracket = onEdge * inCorner;
+            float crossH = step(d.y, 0.025) * step(d.x, 0.16);
+            float crossV = step(d.x, 0.025) * step(d.y, 0.16);
+            float dotC = step(length(d), 0.045);
+            vec3 tagCol = (cNorm > 0.68) ? amber : cyan;
+            float glowFill = smoothstep(0.48, 0.0, length(d)) * 0.18;
+            outc += tagCol * glowFill;
+            outc = mix(outc, tagCol, clamp(bracket + crossH + crossV + dotC, 0.0, 1.0));
+        }
+
+        // Connect neighboring active blobs with a crisp diagonal tracker vector
+        if (bestScore > 0.52 && cNorm > 0.44) {
+            vec2 p0 = cell + 0.5;
+            vec2 seg = bestCenter - p0;
+            float segLen = max(length(seg), 1e-4);
+            vec2 dir = seg / segLen;
+            vec2 rel = gPos - p0;
+            float proj = clamp(dot(rel, dir), 0.0, segLen);
+            float dist = length(rel - dir * proj);
+            float line = smoothstep(0.032, 0.012, dist);
+            outc = mix(outc, amber * 0.85, line * 0.72);
+        }
+        outc = clamp(outc, 0.0, 1.0);
+    }
+
     if (uScopes == 1) {
         float y = clamp(dot(outc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
         if (uFalseColor == 1) {
@@ -770,7 +960,7 @@ void main() {
             float lE = dot(cE, vec3(0.2126, 0.7152, 0.0722));
             float edge = abs(lC * 4.0 - lN - lS - lW - lE);
             if (edge * uPeakGain > 0.12) {
-                outc = mix(outc, vec3(0.925, 0.659, 0.204), 0.85); // Warm M-Film amber peaking
+                outc = mix(outc, vec3(0.925, 0.659, 0.204), 0.85); // Warm Lumilith amber peaking
             }
         }
     }
@@ -1274,6 +1464,7 @@ void FilmRenderer::cacheUniforms() {
     uComp_.zebraHi = loc(compositeProg_, "uZebraHi");
     uComp_.peaking = loc(compositeProg_, "uPeaking");
     uComp_.peakGain = loc(compositeProg_, "uPeakGain");
+    uComp_.effectMode = loc(compositeProg_, "uEffectMode");
 }
 
 void FilmRenderer::releaseFbos() {
@@ -1991,6 +2182,7 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
     glUniform1f(uComp_.zebraHi, look.zebraHi);
     glUniform1i(uComp_.peaking, (allowScopes && look.peaking) ? 1 : 0);
     glUniform1f(uComp_.peakGain, look.peakGain);
+    glUniform1i(uComp_.effectMode, look.effectMode);
 
     glDrawElements(GL_TRIANGLES, meshIndexCount_, GL_UNSIGNED_SHORT, nullptr);
     glBindVertexArray(0);

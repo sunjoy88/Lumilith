@@ -67,7 +67,7 @@ function halationCssColor(tint) {
 }
 
 async function initFilmCatalogue() {
-  const root = document.getElementById('halide-film-catalogue');
+  const root = document.getElementById('lumilith-film-catalogue');
   if (!root) return;
 
   const filtersEl = root.querySelector('[data-film-filters]');
@@ -77,7 +77,7 @@ async function initFilmCatalogue() {
   const gridEl = root.querySelector('[data-film-grid]');
   const moreWrapEl = root.querySelector('[data-film-more-wrap]');
   const moreBtnEl = root.querySelector('[data-film-more]');
-  const dialogEl = document.getElementById('halide-film-dialog');
+  const dialogEl = document.getElementById('lumilith-film-dialog');
 
   let stocks = [];
   let activeGroup = 'ALL';
@@ -94,7 +94,7 @@ async function initFilmCatalogue() {
     stocks = Array.isArray(data.stocks) ? data.stocks : [];
   } catch (err) {
     if (gridEl) {
-      gridEl.innerHTML = `<p class="halide-film-empty">Unable to load the 70-stock film catalog right now. Please view this page over HTTP/HTTPS.</p>`;
+      gridEl.innerHTML = `<p class="lumilith-film-empty">Unable to load the 70-stock film catalog right now. Please view this page over HTTP/HTTPS.</p>`;
     }
     return;
   }
@@ -112,7 +112,7 @@ async function initFilmCatalogue() {
     filtersEl.innerHTML = Object.keys(GROUP_LABELS)
       .map((key) => {
         const selected = key === activeGroup;
-        return `<button type="button" class="halide-film-filter" role="tab" aria-selected="${selected}" data-group="${key}">${GROUP_LABELS[key]} <span class="halide-film-filter__n">${counts[key]}</span></button>`;
+        return `<button type="button" class="lumilith-film-filter" role="tab" aria-selected="${selected}" data-group="${key}">${GROUP_LABELS[key]} <span class="lumilith-film-filter__n">${counts[key]}</span></button>`;
       })
       .join('');
 
@@ -178,21 +178,21 @@ async function initFilmCatalogue() {
     const code = lutCode(stock.lutFile);
 
     return `
-      <button type="button" class="halide-film-card" data-stock-key="${escapeHtml(stock.key)}" aria-label="Inspect ${escapeHtml(stock.fullName)} (${escapeHtml(stock.process)}, ISO ${stock.boxIso})">
-        <div class="halide-film-card__head" style="background:${escapeHtml(bg)};color:${fg};border-bottom-color:${escapeHtml(band)};">
-          <span class="halide-film-card__swatch" style="background:${escapeHtml(accent)};" aria-hidden="true"></span>
-          <span class="halide-film-card__title">
-            <span class="halide-film-card__brand">${escapeHtml(stock.brand)}</span>
-            <strong class="halide-film-card__name">${escapeHtml(stock.name)}</strong>
+      <button type="button" class="lumilith-film-card" data-stock-key="${escapeHtml(stock.key)}" aria-label="Inspect ${escapeHtml(stock.fullName)} (${escapeHtml(stock.process)}, ISO ${stock.boxIso})">
+        <div class="lumilith-film-card__head" style="background:${escapeHtml(bg)};color:${fg};border-bottom-color:${escapeHtml(band)};">
+          <span class="lumilith-film-card__swatch" style="background:${escapeHtml(accent)};" aria-hidden="true"></span>
+          <span class="lumilith-film-card__title">
+            <span class="lumilith-film-card__brand">${escapeHtml(stock.brand)}</span>
+            <strong class="lumilith-film-card__name">${escapeHtml(stock.name)}</strong>
           </span>
-          <span class="halide-film-card__iso">${escapeHtml(numText)}</span>
+          <span class="lumilith-film-card__iso">${escapeHtml(numText)}</span>
         </div>
-        <div class="halide-film-card__media">
+        <div class="lumilith-film-card__media">
           <img src="assets/films/previews/${escapeHtml(stock.key)}.jpg" alt="${escapeHtml(stock.fullName)} film simulation preview" width="512" height="288" loading="lazy" decoding="async" referrerpolicy="no-referrer">
         </div>
-        <div class="halide-film-card__body">
-          <p class="halide-film-card__desc">${escapeHtml(stock.desc)}</p>
-          <p class="halide-film-card__meta">
+        <div class="lumilith-film-card__body">
+          <p class="lumilith-film-card__desc">${escapeHtml(stock.desc)}</p>
+          <p class="lumilith-film-card__meta">
             <span>${escapeHtml(stock.process)}</span>
             <span aria-hidden="true">&middot;</span>
             <span>ISO ${stock.boxIso}</span>
@@ -220,7 +220,7 @@ async function initFilmCatalogue() {
 
     if (gridEl) {
       if (visible.length === 0) {
-        gridEl.innerHTML = `<p class="halide-film-empty">No film stocks match "${escapeHtml(query)}". Try searching for Kodak, Fuji, Ilford, E-6, 400, or tungsten.</p>`;
+        gridEl.innerHTML = `<p class="lumilith-film-empty">No film stocks match "${escapeHtml(query)}". Try searching for Kodak, Fuji, Ilford, E-6, 400, or tungsten.</p>`;
       } else {
         gridEl.innerHTML = visible.map(renderCard).join('');
       }

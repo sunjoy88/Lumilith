@@ -240,18 +240,18 @@ same `.gcsv`/`.json` sidecars. If a same-named take already exists, the app
 appends a timestamp suffix rather than overwriting.
 
 **Where files live on the phone.** App-private storage:
-`Android/data/com.cinemacamera/files/clips/`. This is not the public
+`Android/data/com.lumilith.camera/files/clips/`. This is not the public
 gallery — you won't find takes in a normal Photos app browse. The app can
-also copy a finished MP4 into the public `Movies/CinemaCamera` gallery folder
+also copy a finished MP4 into the public `Movies/Lumilith` gallery folder
 via the in-app export action, if you want a copy MediaStore-visible apps can
 see.
 
 **Pulling footage off the device.**
 - **USB**: with USB debugging or MTP file access enabled, browse to
-  `Android/data/com.cinemacamera/files/clips/` (Android 11+ restricts direct
+  `Android/data/com.lumilith.camera/files/clips/` (Android 11+ restricts direct
   Files-app access to this path for non-owner apps; `adb` is the reliable
   route — see below).
-- **adb**: `adb pull "/sdcard/Android/data/com.cinemacamera/files/clips" .`
+- **adb**: `adb pull "/sdcard/Android/data/com.lumilith.camera/files/clips" .`
   pulls the whole clips directory over USB or Wi-Fi ADB.
 - **Web "Director" panel**: the app runs an on-device REST/web server
   exposing a `/api/clips/download` endpoint (and `/api/clips/sidecar` for

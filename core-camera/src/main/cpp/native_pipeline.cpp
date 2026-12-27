@@ -872,7 +872,7 @@ void renderLoop() {
 extern "C" {
 
 JNIEXPORT jboolean JNICALL
-Java_com_cinemacamera_camera_NativePipeline_init(JNIEnv*, jobject, jint width, jint height,
+Java_com_lumilith_engine_NativePipeline_init(JNIEnv*, jobject, jint width, jint height,
                                                  jint ringSlots, jint whiteLevel,
                                                  jint blackLevel, jint cfaPattern,
                                                  jint sourceFormat) {
@@ -905,7 +905,7 @@ Java_com_cinemacamera_camera_NativePipeline_init(JNIEnv*, jobject, jint width, j
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_cinemacamera_camera_NativePipeline_pushFrame(JNIEnv* env, jobject, jobject buffer,
+Java_com_lumilith_engine_NativePipeline_pushFrame(JNIEnv* env, jobject, jobject buffer,
                                                       jint rowStrideBytes, jlong timestampNs) {
     auto* src = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
     if (!src) return JNI_FALSE;
@@ -918,7 +918,7 @@ Java_com_cinemacamera_camera_NativePipeline_pushFrame(JNIEnv* env, jobject, jobj
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_cinemacamera_camera_NativePipeline_pushYuvFrame(
+Java_com_lumilith_engine_NativePipeline_pushYuvFrame(
         JNIEnv* env, jobject,
         jobject yBuf, jint yRowStride, jint yPixelStride,
         jobject uBuf, jint uRowStride, jint uPixelStride,
@@ -945,7 +945,7 @@ Java_com_cinemacamera_camera_NativePipeline_pushYuvFrame(
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setPreviewSurface(JNIEnv* env, jobject,
+Java_com_lumilith_engine_NativePipeline_setPreviewSurface(JNIEnv* env, jobject,
                                                               jobject surface) {
     ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
     std::unique_lock<std::mutex> l(g_cmdM);
@@ -967,7 +967,7 @@ Java_com_cinemacamera_camera_NativePipeline_setPreviewSurface(JNIEnv* env, jobje
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setLook(JNIEnv*, jobject, jint logProfile,
+Java_com_lumilith_engine_NativePipeline_setLook(JNIEnv*, jobject, jint logProfile,
                                                     jboolean falseColor, jboolean zebras,
                                                     jfloat zebraHi, jboolean peaking,
                                                     jfloat peakGain, jboolean waveform) {
@@ -984,7 +984,7 @@ Java_com_cinemacamera_camera_NativePipeline_setLook(JNIEnv*, jobject, jint logPr
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setColorMatrix(JNIEnv* env, jobject, jfloatArray m) {
+Java_com_lumilith_engine_NativePipeline_setColorMatrix(JNIEnv* env, jobject, jfloatArray m) {
     if (env->GetArrayLength(m) < 9) return;
     jfloat* buf = env->GetFloatArrayElements(m, nullptr);
     {
@@ -995,7 +995,7 @@ Java_com_cinemacamera_camera_NativePipeline_setColorMatrix(JNIEnv* env, jobject,
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setWbGain(JNIEnv* env, jobject, jfloatArray g) {
+Java_com_lumilith_engine_NativePipeline_setWbGain(JNIEnv* env, jobject, jfloatArray g) {
     if (env->GetArrayLength(g) < 3) return;
     jfloat* buf = env->GetFloatArrayElements(g, nullptr);
     {
@@ -1006,7 +1006,7 @@ Java_com_cinemacamera_camera_NativePipeline_setWbGain(JNIEnv* env, jobject, jflo
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setSensorLevels(JNIEnv*, jobject, jfloat blackLevel,
+Java_com_lumilith_engine_NativePipeline_setSensorLevels(JNIEnv*, jobject, jfloat blackLevel,
                                                             jfloat whiteLevel) {
     std::lock_guard<std::mutex> l(g_lookM);
     g_look.dynamicBlack = blackLevel;
@@ -1014,7 +1014,7 @@ Java_com_cinemacamera_camera_NativePipeline_setSensorLevels(JNIEnv*, jobject, jf
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setLut(JNIEnv* env, jobject, jfloatArray data,
+Java_com_lumilith_engine_NativePipeline_setLut(JNIEnv* env, jobject, jfloatArray data,
                                                    jint size) {
     jsize len = env->GetArrayLength(data);
     jfloat* buf = env->GetFloatArrayElements(data, nullptr);
@@ -1031,7 +1031,7 @@ Java_com_cinemacamera_camera_NativePipeline_setLut(JNIEnv* env, jobject, jfloatA
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setLutRgb8(JNIEnv* env, jobject, jbyteArray data,
+Java_com_lumilith_engine_NativePipeline_setLutRgb8(JNIEnv* env, jobject, jbyteArray data,
                                                        jint size) {
     jsize len = env->GetArrayLength(data);
     jbyte* buf = env->GetByteArrayElements(data, nullptr);
@@ -1049,14 +1049,14 @@ Java_com_cinemacamera_camera_NativePipeline_setLutRgb8(JNIEnv* env, jobject, jby
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setFilmLook(
+Java_com_lumilith_engine_NativePipeline_setFilmLook(
         JNIEnv*, jobject,
         jboolean filmEnabled, jfloat evOffset, jfloat autoKeyTarget, jboolean autoKeyOn,
         jfloat vignette, jfloat halStrength, jfloat halThr,
         jfloat halTintR, jfloat halTintG, jfloat halTintB,
         jfloat grain, jfloat grainSize, jboolean mono,
         jfloat monoMixR, jfloat monoMixG, jfloat monoMixB,
-        jfloat lutStrength, jboolean bakeFilmInVideo) {
+        jfloat lutStrength, jboolean bakeFilmInVideo, jint effectMode) {
     std::lock_guard<std::mutex> l(g_lookM);
     g_look.filmEnabled = filmEnabled ? 1 : 0;
     g_look.filmEvOffset = evOffset;
@@ -1076,10 +1076,11 @@ Java_com_cinemacamera_camera_NativePipeline_setFilmLook(
     g_look.filmMonoMix[2] = monoMixB;
     g_look.filmLutStrength = lutStrength;
     g_look.bakeFilmInVideo = (bakeFilmInVideo == JNI_TRUE);
+    g_look.effectMode = std::clamp(static_cast<int>(effectMode), 0, 3);
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_clearLut(JNIEnv*, jobject) {
+Java_com_lumilith_engine_NativePipeline_clearLut(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> l(g_cmdM);
     g_pendingLut.data.clear();
     g_pendingLut.dataU8.clear();
@@ -1088,7 +1089,7 @@ Java_com_cinemacamera_camera_NativePipeline_clearLut(JNIEnv*, jobject) {
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setProcessing(JNIEnv*, jobject, jint hotPixel,
+Java_com_lumilith_engine_NativePipeline_setProcessing(JNIEnv*, jobject, jint hotPixel,
                                                           jfloat sharpen, jfloat denoise,
                                                           jboolean lensShading) {
     std::lock_guard<std::mutex> l(g_lookM);
@@ -1099,7 +1100,7 @@ Java_com_cinemacamera_camera_NativePipeline_setProcessing(JNIEnv*, jobject, jint
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setNoiseProfile(JNIEnv*, jobject,
+Java_com_lumilith_engine_NativePipeline_setNoiseProfile(JNIEnv*, jobject,
                                                             jfloat shotNoise,
                                                             jfloat readNoise,
                                                             jfloat lumaStrength,
@@ -1123,7 +1124,7 @@ Java_com_cinemacamera_camera_NativePipeline_setNoiseProfile(JNIEnv*, jobject,
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setFrameMotionDelta(JNIEnv*, jobject,
+Java_com_lumilith_engine_NativePipeline_setFrameMotionDelta(JNIEnv*, jobject,
                                                                 jfloat deltaU,
                                                                 jfloat deltaV,
                                                                 jboolean resetTemporal) {
@@ -1136,7 +1137,7 @@ Java_com_cinemacamera_camera_NativePipeline_setFrameMotionDelta(JNIEnv*, jobject
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setDigitalZoom(JNIEnv*, jobject, jfloat zoom) {
+Java_com_lumilith_engine_NativePipeline_setDigitalZoom(JNIEnv*, jobject, jfloat zoom) {
     std::lock_guard<std::mutex> l(g_lookM);
     float z = zoom;
     if (z < 1.0f) z = 1.0f;
@@ -1145,20 +1146,20 @@ Java_com_cinemacamera_camera_NativePipeline_setDigitalZoom(JNIEnv*, jobject, jfl
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setPreviewRotation(JNIEnv*, jobject, jint degrees) {
+Java_com_lumilith_engine_NativePipeline_setPreviewRotation(JNIEnv*, jobject, jint degrees) {
     std::lock_guard<std::mutex> l(g_lookM);
     int r = ((degrees % 360) + 360) % 360;
     g_look.previewRotDeg = r;
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setCropAspect(JNIEnv*, jobject, jfloat aspect) {
+Java_com_lumilith_engine_NativePipeline_setCropAspect(JNIEnv*, jobject, jfloat aspect) {
     std::lock_guard<std::mutex> l(g_lookM);
     g_look.cropAspect = (aspect > 0.05f) ? aspect : 0.0f;
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setStabilizationTransform(
+Java_com_lumilith_engine_NativePipeline_setStabilizationTransform(
         JNIEnv*, jobject, jfloat shiftX, jfloat shiftY, jfloat rollRad, jfloat cropScale) {
     std::lock_guard<std::mutex> l(g_lookM);
     if (cropScale <= 1.001f) {
@@ -1175,7 +1176,7 @@ Java_com_cinemacamera_camera_NativePipeline_setStabilizationTransform(
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setFrameStabilizationMesh(
+Java_com_lumilith_engine_NativePipeline_setFrameStabilizationMesh(
         JNIEnv* env, jobject, jfloatArray rowParams, jfloat cropScale, jfloat sensorAspect,
         jboolean enabled, jboolean oisActive, jboolean hasOisTelemetry,
         jfloat frameGyroDu, jfloat frameGyroDv) {
@@ -1212,7 +1213,7 @@ Java_com_cinemacamera_camera_NativePipeline_setFrameStabilizationMesh(
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setLatestFrameShake(
+Java_com_lumilith_engine_NativePipeline_setLatestFrameShake(
         JNIEnv*, jobject, jlong timestampNs, jfloat shakeRadPerSec) {
     std::lock_guard<std::mutex> l(g_shakeM);
     const float safeShake = std::isfinite(shakeRadPerSec) ? std::max(0.0f, shakeRadPerSec) : 0.0f;
@@ -1222,7 +1223,7 @@ Java_com_cinemacamera_camera_NativePipeline_setLatestFrameShake(
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_setShadingMap(JNIEnv* env, jobject, jfloatArray data,
+Java_com_lumilith_engine_NativePipeline_setShadingMap(JNIEnv* env, jobject, jfloatArray data,
                                                           jint cols, jint rows) {
     jsize len = env->GetArrayLength(data);
     jfloat* buf = env->GetFloatArrayElements(data, nullptr);
@@ -1238,7 +1239,7 @@ Java_com_cinemacamera_camera_NativePipeline_setShadingMap(JNIEnv* env, jobject, 
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_clearShadingMap(JNIEnv*, jobject) {
+Java_com_lumilith_engine_NativePipeline_clearShadingMap(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> l(g_cmdM);
     g_pendingShading.data.clear();
     g_shadingChange = false;
@@ -1246,7 +1247,7 @@ Java_com_cinemacamera_camera_NativePipeline_clearShadingMap(JNIEnv*, jobject) {
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_cinemacamera_camera_NativePipeline_getWaveform(JNIEnv* env, jobject, jbyteArray out) {
+Java_com_lumilith_engine_NativePipeline_getWaveform(JNIEnv* env, jobject, jbyteArray out) {
     if (env->GetArrayLength(out) < WF_COLS * WF_ROWS) return -1;
     int64_t seq = g_wfSeq.load(std::memory_order_acquire);
     std::lock_guard<std::mutex> l(g_wfM);
@@ -1256,7 +1257,7 @@ Java_com_cinemacamera_camera_NativePipeline_getWaveform(JNIEnv* env, jobject, jb
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_cinemacamera_camera_NativePipeline_startEncoder(JNIEnv* env, jobject, jstring jpath,
+Java_com_lumilith_engine_NativePipeline_startEncoder(JNIEnv* env, jobject, jstring jpath,
                                                          jint outW, jint outH, jint fps,
                                                          jint bitrateBps, jboolean audioEnabled,
                                                          jstring jcodec, jint orientationHint) {
@@ -1295,7 +1296,7 @@ Java_com_cinemacamera_camera_NativePipeline_startEncoder(JNIEnv* env, jobject, j
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_cinemacamera_camera_NativePipeline_stopEncoder(JNIEnv*, jobject) {
+Java_com_lumilith_engine_NativePipeline_stopEncoder(JNIEnv*, jobject) {
     if (!g_encoding.load()) return 0;
     g_encoding.store(false, std::memory_order_release);
     {
@@ -1311,7 +1312,7 @@ Java_com_cinemacamera_camera_NativePipeline_stopEncoder(JNIEnv*, jobject) {
 }
 
 JNIEXPORT jfloatArray JNICALL
-Java_com_cinemacamera_camera_NativePipeline_getAudioLevels(JNIEnv* env, jobject) {
+Java_com_lumilith_engine_NativePipeline_getAudioLevels(JNIEnv* env, jobject) {
     float l = 0.0f, r = 0.0f;
     g_audio.getLevels(&l, &r);
     jfloatArray arr = env->NewFloatArray(2);
@@ -1321,17 +1322,17 @@ Java_com_cinemacamera_camera_NativePipeline_getAudioLevels(JNIEnv* env, jobject)
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_cinemacamera_camera_NativePipeline_framesEncoded(JNIEnv*, jobject) {
+Java_com_lumilith_engine_NativePipeline_framesEncoded(JNIEnv*, jobject) {
     return g_framesEncoded.load(std::memory_order_relaxed);
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_cinemacamera_camera_NativePipeline_framesDropped(JNIEnv*, jobject) {
+Java_com_lumilith_engine_NativePipeline_framesDropped(JNIEnv*, jobject) {
     return g_ring.dropped();
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_cinemacamera_camera_NativePipeline_startDngSequence(
+Java_com_lumilith_engine_NativePipeline_startDngSequence(
         JNIEnv* env, jobject, jstring jdir, jstring jstem, jint width, jint height, jint cfa,
         jint black, jint white, jfloatArray jcolorMatrix1, jint illuminant1, jfloatArray jneutral,
         jstring jmodel, jint orientationTag) {
@@ -1359,24 +1360,24 @@ Java_com_cinemacamera_camera_NativePipeline_startDngSequence(
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_cinemacamera_camera_NativePipeline_stopDngSequence(JNIEnv*, jobject) {
+Java_com_lumilith_engine_NativePipeline_stopDngSequence(JNIEnv*, jobject) {
     if (!g_dngActive.load()) return 0;
     g_dngActive.store(false, std::memory_order_release);
     return g_dng.stop();
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_cinemacamera_camera_NativePipeline_dngFramesWritten(JNIEnv*, jobject) {
+Java_com_lumilith_engine_NativePipeline_dngFramesWritten(JNIEnv*, jobject) {
     return g_dng.framesWritten();
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_cinemacamera_camera_NativePipeline_dngFramesDropped(JNIEnv*, jobject) {
+Java_com_lumilith_engine_NativePipeline_dngFramesDropped(JNIEnv*, jobject) {
     return g_dng.dropped();
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_com_cinemacamera_camera_NativePipeline_captureStill(
+Java_com_lumilith_engine_NativePipeline_captureStill(
         JNIEnv* env, jobject, jstring jdngPath, jfloat cropAspect, jintArray joutDims,
         jfloatArray jdngCm1, jint dngIllum, jfloatArray jdngNeutral, jstring jdngModel,
         jint dngOrientationTag, jint burstFrames, jboolean enableHdrStack) {
@@ -1441,12 +1442,12 @@ Java_com_cinemacamera_camera_NativePipeline_captureStill(
 }
 
 JNIEXPORT void JNICALL
-Java_com_cinemacamera_camera_NativePipeline_release(JNIEnv* env, jobject obj) {
+Java_com_lumilith_engine_NativePipeline_release(JNIEnv* env, jobject obj) {
     if (g_encoding.load()) {
-        Java_com_cinemacamera_camera_NativePipeline_stopEncoder(env, obj);
+        Java_com_lumilith_engine_NativePipeline_stopEncoder(env, obj);
     }
     if (g_dngActive.load()) {
-        Java_com_cinemacamera_camera_NativePipeline_stopDngSequence(env, obj);
+        Java_com_lumilith_engine_NativePipeline_stopDngSequence(env, obj);
     }
     g_running.store(false, std::memory_order_release);
     g_ring.wake();

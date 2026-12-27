@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.cinemacamera.remote"
+    namespace = "com.lumilith.remote"
     compileSdk = 36
 
     defaultConfig {

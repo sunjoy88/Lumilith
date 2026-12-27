@@ -1,4 +1,4 @@
-name: Halide Release & GitHub Pages
+name: Lumilith Release & GitHub Pages
 
 on:
   push:
@@ -193,7 +193,7 @@ jobs:
             v*) ;;
             *) TAG="v${TAG}" ;;
           esac
-          APK_NAME="Halide-${TAG}.apk"
+          APK_NAME="Lumilith-${TAG}.apk"
           echo "RELEASE_TAG=${TAG}" >> "${GITHUB_ENV}"
           echo "RELEASE_APK_NAME=${APK_NAME}" >> "${GITHUB_ENV}"
           mkdir -p release-assets
@@ -204,7 +204,7 @@ jobs:
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Halide-${{ env.RELEASE_TAG }}-apk
+          name: Lumilith-${{ env.RELEASE_TAG }}-apk
           path: release-assets/${{ env.RELEASE_APK_NAME }}
 
       - name: Prepare release notes from CHANGELOG or commits
@@ -235,7 +235,7 @@ jobs:
             gh release create "${RELEASE_TAG}" release-assets/* \
               --repo "${GITHUB_REPOSITORY}" \
               --target "${GITHUB_SHA}" \
-              --title "Halide ${RELEASE_TAG}" \
+              --title "Lumilith ${RELEASE_TAG}" \
               --latest \
               --notes-file release-notes.md
           fi

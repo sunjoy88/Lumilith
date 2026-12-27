@@ -9,21 +9,21 @@ plugins {
 }
 
 android {
-    namespace = "com.cinemacamera"
+    namespace = "com.lumilith.camera"
     compileSdk = 36
 
     val appVersionName = (project.findProperty("appVersionName") as? String)
         ?.trim()
         ?.removePrefix("v")
         ?.ifBlank { null }
-        ?: "0.2.6"
+        ?: "0.3.0"
     val appVersionCode = (project.findProperty("appVersionCode") as? String)
         ?.trim()
         ?.toIntOrNull()
-        ?: 206
+        ?: 300
 
     defaultConfig {
-        applicationId = "com.cinemacamera.rahklk"
+        applicationId = "com.lumilith.camera"
         minSdk = 33
         targetSdk = 36
         versionCode = appVersionCode

@@ -1,14 +1,14 @@
-# ProGuard / R8 keep rules for Halide (release shrinking & minification)
+# ProGuard / R8 keep rules for Lumilith (release shrinking & minification)
 
 # Preserve JNI native methods and classes invoked from C++ NDK pipeline
 -keepclasseswithmembernames class * {
     native <methods>;
 }
--keep class com.cinemacamera.camera.NativePipeline { *; }
--keep class com.cinemacamera.camera.NativePipeline$* { *; }
+-keep class com.lumilith.engine.NativePipeline { *; }
+-keep class com.lumilith.engine.NativePipeline$* { *; }
 
 # Keep domain models & enums serialized/deserialized via org.json or reflection
--keep class com.cinemacamera.domain.** { *; }
+-keep class com.lumilith.domain.** { *; }
 -keepclassmembers enum * {
     public static **[] values();
     public static ** valueOf(java.lang.String);

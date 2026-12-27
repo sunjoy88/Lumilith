@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Halide — Release Changelog</title>
-<meta name="description" content="Complete release-by-release changelog for Halide — Android RAW cinema camera and 35mm film studio.">
+<title>Lumilith — Release Changelog</title>
+<meta name="description" content="Complete release-by-release changelog for Lumilith — Android RAW cinema camera and 35mm film studio.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Halide — Release Changelog">
-<meta property="og:description" content="Full release history and engineering updates for every Halide Android release.">
+<meta property="og:title" content="Lumilith — Release Changelog">
+<meta property="og:description" content="Full release history and engineering updates for every Lumilith Android release.">
 <meta property="og:image" content="share.jpg">
-<link rel="canonical" href="https://sunjoy88.github.io/halide/changelog.html">
+<link rel="canonical" href="https://sunjoy88.github.io/lumilith/changelog.html">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="assets/halide-icon.png" type="image/png">
+<link rel="icon" href="assets/lumilith-icon.png" type="image/png">
 <meta name="theme-color" content="#0d0f12">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -516,8 +516,8 @@ h1 {
 <header class="topbar">
   <div class="wrap topbar__inner">
     <a class="brand" href="index.html">
-      <img src="assets/halide-icon-64.png" alt="" width="26" height="26" referrerpolicy="no-referrer">
-      <span>Halide</span>
+      <img src="assets/lumilith-icon-64.png" alt="" width="26" height="26" referrerpolicy="no-referrer">
+      <span>Lumilith</span>
     </a>
 
     <nav class="nav" aria-label="Primary">
@@ -530,7 +530,7 @@ h1 {
 
     <div class="topbar__actions">
       <a class="btn btn--secondary btn--sm" href="index.html">&larr; Home</a>
-      <a class="btn btn--primary btn--sm" href="https://github.com/sunjoy88/halide/releases/download/v0.1.8/Halide-v0.1.8.apk" data-release-cta>Download v0.1.8 APK</a>
+      <a class="btn btn--primary btn--sm" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.8/Lumilith-v0.1.8.apk" data-release-cta>Download v0.1.8 APK</a>
     </div>
   </div>
 </header>
@@ -540,11 +540,11 @@ h1 {
     <div class="wrap">
       <p class="kicker"><strong data-release-tag>v0.2.9</strong> &middot; <span data-release-count>11 releases</span> &middot; Android 13+ (API 33+)</p>
       <h1 id="changelog-h">Release Changelog</h1>
-      <p class="lead">Every Halide release in chronological order—covering camera pipeline updates, film stocks, UI ergonomics, stability fixes, and downloadable APK builds.</p>
+      <p class="lead">Every Lumilith release in chronological order—covering camera pipeline updates, film stocks, UI ergonomics, stability fixes, and downloadable APK builds.</p>
       <div class="page-hero__bar">
         <div class="page-hero__actions">
-          <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/download/v0.1.8/Halide-v0.1.8.apk" data-release-cta>Download v0.1.8 APK</a>
-          <a class="btn btn--secondary" href="index.html">Back to Halide</a>
+          <a class="btn btn--primary" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.8/Lumilith-v0.1.8.apk" data-release-cta>Download v0.1.8 APK</a>
+          <a class="btn btn--secondary" href="index.html">Back to Lumilith</a>
         </div>
         <label class="skip-link" for="changelog-search">Filter changelog entries</label>
         <input id="changelog-search" class="search-input" type="search" placeholder="Search releases (e.g. AF-C, EV, Aerochrome, zoom…)" autocomplete="off" data-changelog-search>
@@ -588,13 +588,13 @@ h1 {
             <li><strong>Features Added — Video Format Toggle (MP4 / CinemaDNG)</strong>: Replaced the still picture quality picker with a circular <code>MP4 / DNG</code> selector in Video mode.</li>
             <li><strong>Features Added — Dolly Config Sheet &amp; AF-Lock Handoff</strong>: Added an in-viewfinder bottom sheet (start/end zoom, duration, easing, Save, Save &amp; Run; default <code>1.0x &rarr; 3.0x</code> in <code>6.0s</code>), double-tap AF-lock prompt when unlocked, and smooth multi-sensor handoff that locks the active sensor during recording.</li>
             <li><strong>Features Added — Film Stock Explorer USE FILM Button</strong>: Added a centered <code>USE FILM</code> pill between <code>FAVORITE</code> and <code>DETAILS</code> (<code>12dp</code> spacing) that applies the stock and returns directly to the shutter screen.</li>
-            <li><strong>Issues Fixed — Preferences Backup Path</strong>: Moved automatic backup/restore from <code>DCIM/Halide/Preferences</code> to <code>Documents/Halide/Preferences</code> (with legacy read fallback) so Android 13+ Scoped Storage allows saving JSON preferences reliably.</li>
+            <li><strong>Issues Fixed — Preferences Backup Path</strong>: Moved automatic backup/restore from <code>DCIM/Lumilith/Preferences</code> to <code>Documents/Lumilith/Preferences</code> (with legacy read fallback) so Android 13+ Scoped Storage allows saving JSON preferences reliably.</li>
             <li><strong>Issues Fixed — Landscape Telemetry &amp; Dolly Persistence</strong>: Fixed missing telemetry strip in true landscape and persisted Dolly Zoom parameters via <code>SettingsStore</code>.</li>
             <li><strong>UX Improvements — Bottom Deck, Scopes &amp; Tabs</strong>: Reordered Row 1 (format left, zoom center, camera right) with matching <code>38dp</code> <code>PHOTO / VIDEO</code> below, transparent telemetry with even spacing, side-by-side top-left landscape scopes, removed the yellow stock rectangle, redesigned bottom explorer tabs as wider <code>48dp</code> scrollable pills, and collapsed Release Notes by default.</li>
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.2.9" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.2.9" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.2.9">Permalink</a>
           </footer>
@@ -610,7 +610,7 @@ h1 {
         <div class="release-card__body">
           <ul class="release-notes">
             <li><strong>Features Added — First-Launch Coach Marks</strong>: Added a skippable 4-step tour introducing the top bar, Film Stock Explorer, format/mode/camera row, and zoom/shutter controls, with <strong>Replay Camera Guide</strong> in <code>Settings &rarr; General</code>.</li>
-            <li><strong>Features Added — Share Halide</strong>: Added a <strong>Share Halide</strong> row in <code>Settings &rarr; General</code> launching the Android Share Sheet with the GitHub Pages link and short app overview for WhatsApp, Facebook, Instagram, Telegram, and more.</li>
+            <li><strong>Features Added — Share Lumilith</strong>: Added a <strong>Share Lumilith</strong> row in <code>Settings &rarr; General</code> launching the Android Share Sheet with the GitHub Pages link and short app overview for WhatsApp, Facebook, Instagram, Telegram, and more.</li>
             <li><strong>Features Added — Video-Mode Dolly Shortcut</strong>: Replaced <code>A / B / PULL</code> focus-pull buttons with a single <strong>DOLLY / STOP</strong> toggle plus a small gear icon that opens <code>Settings &rarr; Studio</code> (Moves) directly.</li>
             <li><strong>UX Improvements — Black-to-Transparent Gradients &amp; Film Explorer Polish</strong>: Added black-to-transparent vertical gradients on both bottom decks, removed the <code>LIVE</code> label, replaced the glowing circle behind selected stocks with a crisp <code>3px</code> gold drop shadow, opened the full explorer directly from the canister button, and simplified custom LUT canisters (thinner stroke, no yellow background, no <code>Details</code> button).</li>
             <li><strong>UX Improvements — Centered Mode Row &amp; Circular Buttons</strong>: Made the <code>JPG / RAW / R+J</code> format picker circular alongside <code>PHOTO / VIDEO</code> and the camera switch, replaced the switch icon with selfie and rear-camera line icons, and tightened outer padding while increasing spacing between zoom stops.</li>
@@ -619,7 +619,7 @@ h1 {
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.2.8" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.2.8" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.2.8">Permalink</a>
           </footer>
@@ -635,16 +635,16 @@ h1 {
         <div class="release-card__body">
           <ul class="release-notes">
             <li><strong>Features Added — Front/Rear Camera Switcher</strong>: Added a borderless swap-lens toggle to the right of the zoom selector pill for quick switching between primary rear and front sensors.</li>
-            <li><strong>Features Added — Preferences &amp; Favorite Film Stock Backup</strong>: Automatically saves user preferences, slate info, and favorite/recent film stocks to <code>DCIM/Halide/Preferences/halide_preferences.json</code>, auto-restores on upgrade or reinstall, and adds a manual <strong>Restore / Retry Restore</strong> setting (with scoped-storage document-picker fallback) plus <strong>Save Now</strong> in <code>Settings &rarr; General</code>.</li>
+            <li><strong>Features Added — Preferences &amp; Favorite Film Stock Backup</strong>: Automatically saves user preferences, slate info, and favorite/recent film stocks to <code>DCIM/Lumilith/Preferences/lumilith_preferences.json</code>, auto-restores on upgrade or reinstall, and adds a manual <strong>Restore / Retry Restore</strong> setting (with scoped-storage document-picker fallback) plus <strong>Save Now</strong> in <code>Settings &rarr; General</code>.</li>
             <li><strong>Features Added — Still Capture Format Popover &amp; White Balance Strip</strong>: Added a compact left-aligned <code>JPG / RAW / RAW+JPG</code> selector (defaulting to high-resolution <code>JPG</code>) and replaced Exposure in the top bar with a White Balance strip (Kelvin presets + Cold-to-Warm gradient slider).</li>
             <li><strong>Issues Fixed — Top-Aligned Live View &amp; Consistent Explorer Framing</strong>: Anchored the OpenGL preview viewport, <code>TapFocusMapper</code> math, aspect-ratio frame box, and tap-to-focus mapping flush below the top bar across both the camera screen and full film stock explorer (matched <code>54dp</code> header height).</li>
-            <li><strong>Issues Fixed — Legacy Gallery Photo Recovery</strong>: Reconciled <code>DCIM/Halide</code> via MediaStore so photos captured with older app versions remain visible after upgrading.</li>
+            <li><strong>Issues Fixed — Legacy Gallery Photo Recovery</strong>: Reconciled <code>DCIM/Lumilith</code> via MediaStore so photos captured with older app versions remain visible after upgrading.</li>
             <li><strong>UX Improvements — Borderless Deck &amp; Tilt-Rotating Telemetry</strong>: Locked UI orientation to portrait while rotating only the borderless telemetry strip to match phone tilt; moved <code>PHOTO / VIDEO</code> above the shutter; removed borders around the JPG format toggle (left-aligned), PHOTO/VIDEO pill, zoom selector (taller, wider-spaced, direct smooth drag), and film canister selector over a translucent black deck.</li>
             <li><strong>UX Improvements — Cleaner Grain/Halation &amp; Direct General Overview</strong>: Changed top-bar <code>STK</code> to <code>GRAIN</code> (and <code>HALATION</code>), removed redundant side labels and captions from expanded Grain/Halation strips, and flattened <code>Settings &rarr; General</code> to display Application Overview, release notes, backup/restore, updates, support, and credits directly.</li>
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.2.7" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.2.7" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.2.7">Permalink</a>
           </footer>
@@ -666,8 +666,8 @@ h1 {
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/download/v0.1.8/Halide-v0.1.8.apk">Download v0.1.8 APK</a>
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.1.8" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.8/Lumilith-v0.1.8.apk">Download v0.1.8 APK</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.1.8" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.1.8">Permalink</a>
           </footer>
@@ -695,8 +695,8 @@ h1 {
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/download/v0.1.7/Halide-v0.1.7.apk">Download v0.1.7 APK</a>
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.1.7" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.7/Lumilith-v0.1.7.apk">Download v0.1.7 APK</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.1.7" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.1.7">Permalink</a>
           </footer>
@@ -718,8 +718,8 @@ h1 {
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/download/v0.1.6/Halide-v0.1.6.apk">Download v0.1.6 APK</a>
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.1.6" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.6/Lumilith-v0.1.6.apk">Download v0.1.6 APK</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.1.6" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.1.6">Permalink</a>
           </footer>
@@ -740,8 +740,8 @@ h1 {
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/download/v0.1.5/Halide-v0.1.5.apk">Download v0.1.5 APK</a>
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.1.5" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.5/Lumilith-v0.1.5.apk">Download v0.1.5 APK</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.1.5" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.1.5">Permalink</a>
           </footer>
@@ -756,14 +756,14 @@ h1 {
         </header>
         <div class="release-card__body">
           <ul class="release-notes">
-            <li><strong>Titanium 7-Blade Shutter Brand Identity</strong>: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and <code>HALIDE</code> tracked calibration lockup.</li>
-            <li><strong>Mechanical Expanding Iris Launch Splash (<code>ShutterSplashOverlay</code>)</strong>: Added a native dark splash transition that settles briefly on the <code>HALIDE</code> lockup, then expands and twists its 7 articulated titanium blades smoothly outward to reveal the live illuminated Camera2 viewfinder (<code>MainViewModel.splashCompleted</code>, <code>ANIMATOR_DURATION_SCALE</code> compliant).</li>
+            <li><strong>Titanium 7-Blade Shutter Brand Identity</strong>: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and <code>LUMILITH</code> tracked calibration lockup.</li>
+            <li><strong>Mechanical Expanding Iris Launch Splash (<code>ShutterSplashOverlay</code>)</strong>: Added a native dark splash transition that settles briefly on the <code>LUMILITH</code> lockup, then expands and twists its 7 articulated titanium blades smoothly outward to reveal the live illuminated Camera2 viewfinder (<code>MainViewModel.splashCompleted</code>, <code>ANIMATOR_DURATION_SCALE</code> compliant).</li>
             <li><strong>Barlow Condensed Uppercase Instrument Typography</strong>: Unified rangefinder labels, canister stamps, optical telemetry (<code>tnum</code> <code>1/100S F/1.8 ISO 200 EV +2.0</code>), focal ladder (<code>15 [23] 46 100</code>), dials, and sheet controls on <code>Barlow Condensed</code> uppercase while keeping markdown body text readable.</li>
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/download/v0.1.4/Halide-v0.1.4.apk">Download v0.1.4 APK</a>
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.1.4" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.4/Lumilith-v0.1.4.apk">Download v0.1.4 APK</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.1.4" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.1.4">Permalink</a>
           </footer>
@@ -787,8 +787,8 @@ h1 {
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/download/v0.1.3/Halide-v0.1.3.apk">Download v0.1.3 APK</a>
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.1.3" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.3/Lumilith-v0.1.3.apk">Download v0.1.3 APK</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.1.3" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.1.3">Permalink</a>
           </footer>
@@ -803,13 +803,13 @@ h1 {
         </header>
         <div class="release-card__body">
           <ul class="release-notes">
-            <li>Added in-app sanitized bug &amp; feedback reporting (<code>FeedbackSheet</code>) opening structured GitHub Issues (<code>sunjoy88/halide</code>) and uncaught-crash recovery banner (<code>CrashRecorder</code>, <code>DiagnosticsSanitizer</code>).</li>
+            <li>Added in-app sanitized bug &amp; feedback reporting (<code>FeedbackSheet</code>) opening structured GitHub Issues (<code>sunjoy88/lumilith</code>) and uncaught-crash recovery banner (<code>CrashRecorder</code>, <code>DiagnosticsSanitizer</code>).</li>
             <li>Added translucent smoked-glass overlay menus with automatic outside-tap dismissal.</li>
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/download/v0.1.2/Halide-v0.1.2.apk">Download v0.1.2 APK</a>
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.1.2" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.2/Lumilith-v0.1.2.apk">Download v0.1.2 APK</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.1.2" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.1.2">Permalink</a>
           </footer>
@@ -831,8 +831,8 @@ h1 {
           </ul>
           <footer class="release-card__foot">
             <div class="release-card__links">
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/download/v0.1.1/Halide-v0.1.1.apk">Download v0.1.1 APK</a>
-              <a class="text-link" href="https://github.com/sunjoy88/halide/releases/tag/v0.1.1" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.1/Lumilith-v0.1.1.apk">Download v0.1.1 APK</a>
+              <a class="text-link" href="https://github.com/sunjoy88/lumilith/releases/tag/v0.1.1" target="_blank" rel="noopener noreferrer">Release assets &amp; checksums</a>
             </div>
             <a class="text-link" href="#v0.1.1">Permalink</a>
           </footer>
@@ -846,8 +846,8 @@ h1 {
 
 <footer class="footer">
   <div class="wrap footer__inner">
-    <span>&copy; 2026 Halide Camera Project &middot; Android API 33+</span>
-    <span><a href="index.html">Home</a> &middot; <a href="https://github.com/sunjoy88/halide/releases/latest">Latest Release</a> &middot; <a href="https://github.com/sunjoy88/halide/issues">Report an Issue</a></span>
+    <span>&copy; 2026 Lumilith Camera Project &middot; Android API 33+</span>
+    <span><a href="index.html">Home</a> &middot; <a href="https://github.com/sunjoy88/lumilith/releases/latest">Latest Release</a> &middot; <a href="https://github.com/sunjoy88/lumilith/issues">Report an Issue</a></span>
   </div>
 </footer>
 

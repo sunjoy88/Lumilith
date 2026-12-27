@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync latest Halide release metadata and changelog entries into docs/ for GitHub Pages.
+"""Sync latest Lumilith release metadata and changelog entries into docs/ for GitHub Pages.
 
 Reads CHANGELOG.md and (when running in GitHub Actions with GH_TOKEN) merges
 published GitHub Releases so every new release tag, manual release edit, or
@@ -55,13 +55,13 @@ def normalize_tag(tag: str) -> str:
 
 
 def versioned_apk_url(repo: str, tag: str) -> str:
-    """Return the canonical GitHub Release download URL for Halide-vx.x.x.apk."""
+    """Return the canonical GitHub Release download URL for Lumilith-vx.x.x.apk."""
     norm = normalize_tag(tag)
-    return f"https://github.com/{repo}/releases/download/{norm}/Halide-{norm}.apk"
+    return f"https://github.com/{repo}/releases/download/{norm}/Lumilith-{norm}.apk"
 
 
 def rewrite_download_hrefs(html_text: str, apk_url: str) -> str:
-    """Rewrite all release download anchor hrefs to the exact versioned Halide-vx.x.x.apk URL."""
+    """Rewrite all release download anchor hrefs to the exact versioned Lumilith-vx.x.x.apk URL."""
     escaped_url = html.escape(apk_url, quote=True)
 
     def patch_anchor(match: re.Match[str]) -> str:
@@ -72,7 +72,7 @@ def rewrite_download_hrefs(html_text: str, apk_url: str) -> str:
 
     updated = re.sub(r"<a\b[^>]*>", patch_anchor, html_text)
     updated = re.sub(
-        r'href="https://github\.com/[^"]+/releases/latest/download/Halide-latest\.apk"',
+        r'href="https://github\.com/[^"]+/releases/latest/download/Lumilith-latest\.apk"',
         f'href="{escaped_url}"',
         updated,
     )
@@ -212,7 +212,7 @@ def parse_changelog(changelog_path: Path) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for m in pattern.finditer(text):
         tag = m.group(1).strip()
-        title = (m.group(2) or f"Halide {tag}").strip()
+        title = (m.group(2) or f"Lumilith {tag}").strip()
         body = (m.group(3) or "").strip()
         sections = parse_markdown_sections(body)
         entries.append(
@@ -236,7 +236,7 @@ def fetch_github_releases(repo: str, token: str | None) -> list[dict[str, Any]]:
     url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "halide-pages-sync",
+        "User-Agent": "lumilith-pages-sync",
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -261,7 +261,7 @@ def fetch_github_releases(repo: str, token: str | None) -> list[dict[str, Any]]:
             continue
         raw_name = str(item.get("name") or "").strip()
         title = re.sub(
-            rf"^(?:Halide\s+)?{re.escape(tag)}\s*(?:[—–:-]\s*)?",
+            rf"^(?:Lumilith\s+)?{re.escape(tag)}\s*(?:[—–:-]\s*)?",
             "",
             raw_name,
             flags=re.IGNORECASE,
@@ -270,7 +270,7 @@ def fetch_github_releases(repo: str, token: str | None) -> list[dict[str, Any]]:
         generic = is_generic_release_notes(body)
         sections = [] if generic else parse_markdown_sections(body)
         assets = item.get("assets") or []
-        expected_name = f"Halide-{normalize_tag(tag)}.apk"
+        expected_name = f"Lumilith-{normalize_tag(tag)}.apk"
         apk_url = ""
         for asset in assets:
             if not isinstance(asset, dict):
@@ -391,7 +391,7 @@ def merge_releases(
                 title = gen_title
 
         if not title:
-            title = f"Halide {tag} Updates"
+            title = f"Lumilith {tag} Updates"
         if not sections:
             fallback_line = f"Release {tag} updates and maintenance improvements."
             sections = [{"heading": "Changes", "items": [{"text": fallback_line, "subitems": []}]}]
@@ -438,7 +438,7 @@ def render_changelog_html(releases: list[dict[str, Any]]) -> str:
         )
     return (
         f"{CHANGELOG_START}\n"
-        "      <ul class=\"changelog\" aria-label=\"Recent Halide releases\" data-release-list>\n"
+        "      <ul class=\"changelog\" aria-label=\"Recent Lumilith releases\" data-release-list>\n"
         + "\n".join(items)
         + "\n      </ul>\n"
         f"      {CHANGELOG_END}"
@@ -608,7 +608,7 @@ def update_index_html(index_path: Path, releases: list[dict[str, Any]], repo: st
     )
     content = re.sub(
         r"<h2 data-release-footer-heading>[^<]*</h2>",
-        f"<h2 data-release-footer-heading>Download Halide {latest_tag}</h2>",
+        f"<h2 data-release-footer-heading>Download Lumilith {latest_tag}</h2>",
         content,
     )
     block_pattern = re.compile(
@@ -695,7 +695,7 @@ def write_releases_json(json_path: Path, releases: list[dict[str, Any]], repo: s
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sync release updates into docs/ for GitHub Pages.")
-    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "sunjoy88/halide"))
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "sunjoy88/lumilith"))
     parser.add_argument("--tag", default=os.environ.get("RELEASE_TAG", "").strip() or None)
     parser.add_argument("--notes-file", default=None, help="Optional release-notes.md generated by release job")
     parser.add_argument("--changelog", default="CHANGELOG.md")

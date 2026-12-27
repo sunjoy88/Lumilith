@@ -200,7 +200,7 @@ def aerochrome_transform(lr: float, lg: float, lb: float) -> tuple[float, float,
         bl *= gain_ev
 
     # --- 3. Kodak E-6 Reversal Slide Characteristic Curve ---
-    # Calibrated to match Velvia/Ektachrome shadow detail & highlight latitude in Halide
+    # Calibrated to match Velvia/Ektachrome shadow detail & highlight latitude in Lumilith
     # with subtle cool-cyan shadow depth and crisp neutral whites.
     out_r = e6_slide_curve(rl, slope=0.272, pivot=-0.54, black=0.011, white=0.980)
     out_g = e6_slide_curve(gl, slope=0.275, pivot=-0.54, black=0.014, white=0.979)
@@ -225,7 +225,7 @@ def build_lut() -> tuple[bytes, int]:
                 payload[pos + 2] = int(b * 255.0 + 0.5)
                 pos += 3
 
-    digest = hashlib.sha256(b"halide-aerochrome-v1:" + bytes(payload)).digest()
+    digest = hashlib.sha256(b"lumilith-aerochrome-v1:" + bytes(payload)).digest()
     look_hash = struct.unpack_from("<I", digest, 0)[0]
     header = b"FOL1" + struct.pack("<I", look_hash)
     return header + bytes(payload), look_hash

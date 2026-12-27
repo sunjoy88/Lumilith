@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Halide — Android RAW Cinema Camera &amp; 35mm Film Studio</title>
+<title>Lumilith — Android RAW Cinema Camera &amp; 35mm Film Studio</title>
 <meta name="description" content="Shoot 16-bit DNG stills and 10-bit HEVC log footage on Android inside a tactile Pentax K1000-inspired chrome and leatherette camera with 70 Cineon 3D film stocks, live EV compensation, edge-preserving noise reduction, and pinch-to-zoom darkroom review.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Halide — Android RAW Cinema Camera &amp; 35mm Film Studio">
+<meta property="og:title" content="Lumilith — Android RAW Cinema Camera &amp; 35mm Film Studio">
 <meta property="og:description" content="16-bit DNG stills, 10-bit HEVC log video, 70 bundled Cineon 3D film stocks including LomoChrome Color '92 and Kodak Aerochrome III, live EV compensation, edge-preserving noise reduction, and 960 Hz Gyroflow telemetry.">
 <meta property="og:image" content="share.jpg">
-<link rel="canonical" href="https://sunjoy88.github.io/halide/">
+<link rel="canonical" href="https://sunjoy88.github.io/lumilith/">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="assets/halide-icon.png" type="image/png">
+<link rel="icon" href="assets/lumilith-icon.png" type="image/png">
 <meta name="theme-color" content="#0d0f12">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -476,7 +476,7 @@ h3 {
 }
 
 /* --- 69 Film Stock Catalogue --- */
-.halide-film-toolbar {
+.lumilith-film-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -485,12 +485,12 @@ h3 {
   padding-bottom: 18px;
   border-bottom: 1px solid var(--line);
 }
-.halide-film-filters {
+.lumilith-film-filters {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.halide-film-filter {
+.lumilith-film-filter {
   appearance: none;
   cursor: pointer;
   display: inline-flex;
@@ -507,26 +507,26 @@ h3 {
   white-space: nowrap;
   transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
 }
-.halide-film-filter:hover { color: var(--ink); border-color: var(--line-strong); }
-.halide-film-filter[aria-selected="true"] {
+.lumilith-film-filter:hover { color: var(--ink); border-color: var(--line-strong); }
+.lumilith-film-filter[aria-selected="true"] {
   background: var(--amber);
   border-color: var(--amber);
   color: var(--amber-ink);
 }
-.halide-film-filter__n {
+.lumilith-film-filter__n {
   font-family: var(--font-mono);
   font-size: 11px;
   opacity: 0.78;
   font-variant-numeric: tabular-nums;
 }
-.halide-film-controls {
+.lumilith-film-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
-.halide-film-search,
-.halide-film-sort {
+.lumilith-film-search,
+.lumilith-film-sort {
   min-height: 40px;
   padding: 0 12px;
   border-radius: var(--r-sm);
@@ -535,28 +535,28 @@ h3 {
   color: var(--ink);
   font-size: 13px;
 }
-.halide-film-search { min-width: 230px; }
-.halide-film-search::placeholder { color: var(--faint); }
-.halide-film-sort { cursor: pointer; }
-.halide-film-status {
+.lumilith-film-search { min-width: 230px; }
+.lumilith-film-search::placeholder { color: var(--faint); }
+.lumilith-film-sort { cursor: pointer; }
+.lumilith-film-status {
   margin: 16px 0 22px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.halide-film-grid {
+.lumilith-film-grid {
   display: grid;
   gap: 16px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-@media (max-width: 1080px) { .halide-film-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .halide-film-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+@media (max-width: 1080px) { .lumilith-film-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .lumilith-film-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
 @media (max-width: 480px) {
-  .halide-film-grid { grid-template-columns: 1fr; }
-  .halide-film-search { min-width: 0; flex: 1 1 180px; }
+  .lumilith-film-grid { grid-template-columns: 1fr; }
+  .lumilith-film-search { min-width: 0; flex: 1 1 180px; }
 }
-.halide-film-card {
+.lumilith-film-card {
   appearance: none;
   text-align: left;
   cursor: pointer;
@@ -571,30 +571,30 @@ h3 {
   color: var(--ink);
   transition: border-color 160ms var(--ease), transform 160ms var(--ease);
 }
-.halide-film-card:hover {
+.lumilith-film-card:hover {
   border-color: var(--amber);
   transform: translateY(-2px);
 }
-.halide-film-card__head {
+.lumilith-film-card__head {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 9px 11px;
   border-bottom: 3px solid transparent;
 }
-.halide-film-card__swatch {
+.lumilith-film-card__swatch {
   width: 6px;
   height: 22px;
   border-radius: 2px;
   flex: none;
 }
-.halide-film-card__title {
+.lumilith-film-card__title {
   display: flex;
   flex-direction: column;
   min-width: 0;
   flex: 1 1 auto;
 }
-.halide-film-card__brand {
+.lumilith-film-card__brand {
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.15;
@@ -604,7 +604,7 @@ h3 {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.halide-film-card__name {
+.lumilith-film-card__name {
   font-family: var(--font-display);
   font-size: 19px;
   font-weight: 700;
@@ -613,33 +613,33 @@ h3 {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.halide-film-card__iso {
+.lumilith-film-card__iso {
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   flex: none;
 }
-.halide-film-card__media {
+.lumilith-film-card__media {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   background: #0b0d10;
 }
-.halide-film-card__media img {
+.lumilith-film-card__media img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   transition: transform 240ms var(--ease);
 }
-.halide-film-card:hover .halide-film-card__media img { transform: scale(1.03); }
-.halide-film-card__body {
+.lumilith-film-card:hover .lumilith-film-card__media img { transform: scale(1.03); }
+.lumilith-film-card__body {
   display: grid;
   gap: 8px;
   padding: 12px;
 }
-.halide-film-card__desc {
+.lumilith-film-card__desc {
   margin: 0;
   font-size: 13px;
   line-height: 1.45;
@@ -649,7 +649,7 @@ h3 {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.halide-film-card__meta {
+.lumilith-film-card__meta {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
@@ -660,12 +660,12 @@ h3 {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.halide-film-empty {
+.lumilith-film-empty {
   grid-column: 1 / -1;
   margin: 16px 0;
   color: var(--muted);
 }
-.halide-film-more {
+.lumilith-film-more {
   margin-top: 28px;
   display: flex;
   justify-content: center;
@@ -951,7 +951,7 @@ h3 {
 }
 
 /* --- Film Comparison Modal --- */
-.halide-film-dialog {
+.lumilith-film-dialog {
   width: min(880px, calc(100vw - 24px));
   max-height: calc(100dvh - 32px);
   margin: auto;
@@ -963,11 +963,11 @@ h3 {
   overflow: auto;
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
 }
-.halide-film-dialog::backdrop {
+.lumilith-film-dialog::backdrop {
   background: rgba(6, 7, 9, 0.78);
   backdrop-filter: blur(6px);
 }
-.halide-film-dialog__head {
+.lumilith-film-dialog__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -975,39 +975,39 @@ h3 {
   padding: 14px 18px;
   border-bottom: 3px solid transparent;
 }
-.halide-film-dialog__id {
+.lumilith-film-dialog__id {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
-.halide-film-dialog__brand {
+.lumilith-film-dialog__brand {
   margin: 0;
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.06em;
   opacity: 0.85;
 }
-.halide-film-dialog__title {
+.lumilith-film-dialog__title {
   margin: 2px 0 0;
   font-family: var(--font-display);
   font-size: 26px;
   font-weight: 700;
   line-height: 1.05;
 }
-.halide-film-dialog__nav {
+.lumilith-film-dialog__nav {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: none;
 }
-.halide-film-dialog__counter {
+.lumilith-film-dialog__counter {
   font-family: var(--font-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   margin-inline: 4px;
 }
-.halide-film-dialog__btn {
+.lumilith-film-dialog__btn {
   appearance: none;
   cursor: pointer;
   width: 36px;
@@ -1020,13 +1020,13 @@ h3 {
   place-items: center;
   font: 600 15px/1 var(--font-mono);
 }
-.halide-film-dialog__btn:hover { background: rgba(128, 128, 128, 0.2); }
-.halide-film-dialog__body {
+.lumilith-film-dialog__btn:hover { background: rgba(128, 128, 128, 0.2); }
+.lumilith-film-dialog__body {
   padding: 18px;
   display: grid;
   gap: 16px;
 }
-.halide-compare {
+.lumilith-compare {
   --split: 56%;
   position: relative;
   width: 100%;
@@ -1037,15 +1037,15 @@ h3 {
   background: #090a0c;
   user-select: none;
 }
-.halide-compare__img {
+.lumilith-compare__img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.halide-compare__after { clip-path: inset(0 0 0 var(--split)); }
-.halide-compare__line {
+.lumilith-compare__after { clip-path: inset(0 0 0 var(--split)); }
+.lumilith-compare__line {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -1055,7 +1055,7 @@ h3 {
   pointer-events: none;
   box-shadow: 0 0 12px rgba(0, 0, 0, 0.7);
 }
-.halide-compare__knob {
+.lumilith-compare__knob {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -1070,7 +1070,7 @@ h3 {
   place-items: center;
   font: 600 12px/1 var(--font-mono);
 }
-.halide-compare__tag {
+.lumilith-compare__tag {
   position: absolute;
   bottom: 10px;
   padding: 4px 8px;
@@ -1082,9 +1082,9 @@ h3 {
   letter-spacing: 0.05em;
   pointer-events: none;
 }
-.halide-compare__tag--left { left: 10px; }
-.halide-compare__tag--right { right: 10px; }
-.halide-compare__range {
+.lumilith-compare__tag--left { left: 10px; }
+.lumilith-compare__tag--right { right: 10px; }
+.lumilith-compare__range {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1094,20 +1094,20 @@ h3 {
   cursor: ew-resize;
   z-index: 3;
 }
-.halide-film-dialog__desc {
+.lumilith-film-dialog__desc {
   margin: 0;
   font-size: 15px;
   line-height: 1.55;
   color: var(--ink);
 }
-.halide-film-specs {
+.lumilith-film-specs {
   margin: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   border-top: 1px solid var(--line);
 }
-@media (max-width: 600px) { .halide-film-specs { grid-template-columns: 1fr; } }
-.halide-film-specs > div {
+@media (max-width: 600px) { .lumilith-film-specs { grid-template-columns: 1fr; } }
+.lumilith-film-specs > div {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1116,11 +1116,11 @@ h3 {
   border-bottom: 1px solid var(--line);
 }
 @media (min-width: 601px) {
-  .halide-film-specs > div:nth-child(odd) { padding-right: 18px; }
-  .halide-film-specs > div:nth-child(even) { padding-left: 18px; border-left: 1px solid var(--line); }
+  .lumilith-film-specs > div:nth-child(odd) { padding-right: 18px; }
+  .lumilith-film-specs > div:nth-child(even) { padding-left: 18px; border-left: 1px solid var(--line); }
 }
-.halide-film-specs dt { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.halide-film-specs dd {
+.lumilith-film-specs dt { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.lumilith-film-specs dd {
   margin: 0;
   font-family: var(--font-mono);
   font-size: 12px;
@@ -1131,7 +1131,7 @@ h3 {
   align-items: center;
   gap: 6px;
 }
-.halide-hal-dot {
+.lumilith-hal-dot {
   width: 9px;
   height: 9px;
   border-radius: 50%;
@@ -1146,8 +1146,8 @@ h3 {
 <header class="topbar">
   <div class="wrap topbar__inner">
     <a class="brand" href="#top">
-      <img src="assets/halide-icon-64.png" alt="" width="26" height="26" referrerpolicy="no-referrer">
-      <span>Halide</span>
+      <img src="assets/lumilith-icon-64.png" alt="" width="26" height="26" referrerpolicy="no-referrer">
+      <span>Lumilith</span>
     </a>
 
     <nav class="nav" aria-label="Primary">
@@ -1159,7 +1159,7 @@ h3 {
     </nav>
 
     <div class="topbar__actions">
-      <a class="btn btn--primary btn--sm" href="https://github.com/sunjoy88/halide/releases/download/v0.1.8/Halide-v0.1.8.apk" data-release-download>Download APK</a>
+      <a class="btn btn--primary btn--sm" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.8/Lumilith-v0.1.8.apk" data-release-download>Download APK</a>
       <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Toggle navigation menu" data-menu-toggle>
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
           <path d="M3 6h14M3 14h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
@@ -1187,7 +1187,7 @@ h3 {
           Shoot 16-bit DNG stills and 10-bit HEVC log video through a Pentax K1000-inspired chrome and pebble-leatherette deck. Powered by 70 bundled 33-cube Cineon film stocks, real-time EV compensation, edge-preserving noise reduction, and continuous autofocus.
         </p>
         <div class="hero__cta">
-          <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/download/v0.1.8/Halide-v0.1.8.apk" data-release-cta>Download v0.1.8 APK</a>
+          <a class="btn btn--primary" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.8/Lumilith-v0.1.8.apk" data-release-cta>Download v0.1.8 APK</a>
           <a class="btn btn--secondary" href="changelog.html">View Changelog</a>
         </div>
         <dl class="hero__facts">
@@ -1208,16 +1208,16 @@ h3 {
 
       <div class="hero__visual">
         <figure class="shot-frame shot-frame--portrait">
-          <img src="assets/screens/v018-portrait-k1000.jpg" alt="Halide v0.1.8 portrait Pentax K1000 Classic Chrome camera interface with microprism focus reticle, live EV bar, telemetry strip, centered prime lens pill, 35mm film canister, brushed-chrome shutter, and stacked gallery frames" loading="eager" fetchpriority="high" referrerpolicy="no-referrer">
+          <img src="assets/screens/v018-portrait-k1000.jpg" alt="Lumilith v0.1.8 portrait Pentax K1000 Classic Chrome camera interface with microprism focus reticle, live EV bar, telemetry strip, centered prime lens pill, 35mm film canister, brushed-chrome shutter, and stacked gallery frames" loading="eager" fetchpriority="high" referrerpolicy="no-referrer">
           <figcaption class="shot-caption">v0.1.8 Portrait K1000 Deck &middot; AF-C &middot; Live EV &amp; NR</figcaption>
         </figure>
         <div class="shot-frame--stack">
           <figure class="shot-frame shot-frame--wide">
-            <img src="assets/screens/v018-cinema-landscape.jpg" alt="Halide v0.1.8 landscape 10-bit CineStill 800T cinema viewfinder with 2.39:1 guides, phosphor IRE waveform, stereo VU meters, and right-hand leatherette grip" loading="eager" referrerpolicy="no-referrer">
+            <img src="assets/screens/v018-cinema-landscape.jpg" alt="Lumilith v0.1.8 landscape 10-bit CineStill 800T cinema viewfinder with 2.39:1 guides, phosphor IRE waveform, stereo VU meters, and right-hand leatherette grip" loading="eager" referrerpolicy="no-referrer">
             <figcaption class="shot-caption">Landscape Cinema &middot; CineStill 800T &middot; IRE Waveform</figcaption>
           </figure>
           <figure class="shot-frame shot-frame--fourthree">
-            <img src="assets/screens/v018-darkroom-zoom.jpg" alt="Halide v0.1.8 darkroom photo viewer zoomed to 2.5x magnification with reset indicator and RAW+JPG metadata" loading="lazy" referrerpolicy="no-referrer">
+            <img src="assets/screens/v018-darkroom-zoom.jpg" alt="Lumilith v0.1.8 darkroom photo viewer zoomed to 2.5x magnification with reset indicator and RAW+JPG metadata" loading="lazy" referrerpolicy="no-referrer">
             <figcaption class="shot-caption">Darkroom Light Table &middot; Pinch-to-Zoom (1&times;&ndash;6&times;)</figcaption>
           </figure>
         </div>
@@ -1236,7 +1236,7 @@ h3 {
 
       <div class="workflows__grid">
         <div>
-          <div class="workflow-tabs" role="tablist" aria-label="Halide camera workflows" data-workflow-tabs>
+          <div class="workflow-tabs" role="tablist" aria-label="Lumilith camera workflows" data-workflow-tabs>
             <button class="workflow-tab" type="button" role="tab" id="tab-k1000" aria-selected="true" aria-controls="wf-k1000 screen-k1000">Still &amp; K1000 Deck</button>
             <button class="workflow-tab" type="button" role="tab" id="tab-drawer" aria-selected="false" aria-controls="wf-drawer screen-drawer">Film Drawer &amp; EV/NR</button>
             <button class="workflow-tab" type="button" role="tab" id="tab-cine" aria-selected="false" aria-controls="wf-cine screen-cine">10-bit Cinema &amp; Scopes</button>
@@ -1294,16 +1294,16 @@ h3 {
 
         <div class="workflow-stage">
           <figure class="workflow-screen" id="screen-k1000">
-            <img src="assets/screens/v018-portrait-k1000.jpg" alt="Halide v0.1.8 portrait K1000 camera deck with centered lens and mode pills, microprism reticle, and AF-C telemetry" loading="lazy" referrerpolicy="no-referrer">
+            <img src="assets/screens/v018-portrait-k1000.jpg" alt="Lumilith v0.1.8 portrait K1000 camera deck with centered lens and mode pills, microprism reticle, and AF-C telemetry" loading="lazy" referrerpolicy="no-referrer">
           </figure>
           <figure class="workflow-screen" id="screen-drawer" hidden>
-            <img src="assets/screens/v018-film-drawer.jpg" alt="Halide v0.1.8 expanded EV, white balance, and noise reduction strip with Kodak Aerochrome III infrared preview and inline 35mm film drawer" loading="lazy" referrerpolicy="no-referrer">
+            <img src="assets/screens/v018-film-drawer.jpg" alt="Lumilith v0.1.8 expanded EV, white balance, and noise reduction strip with Kodak Aerochrome III infrared preview and inline 35mm film drawer" loading="lazy" referrerpolicy="no-referrer">
           </figure>
           <figure class="workflow-screen workflow-screen--fill" id="screen-cine" hidden>
-            <img src="assets/screens/v018-cinema-landscape.jpg" alt="Halide v0.1.8 landscape cinema recording mode in CineStill 800T with live IRE waveform and stereo VU meters" loading="lazy" referrerpolicy="no-referrer">
+            <img src="assets/screens/v018-cinema-landscape.jpg" alt="Lumilith v0.1.8 landscape cinema recording mode in CineStill 800T with live IRE waveform and stereo VU meters" loading="lazy" referrerpolicy="no-referrer">
           </figure>
           <figure class="workflow-screen workflow-screen--fill" id="screen-darkroom" hidden>
-            <img src="assets/screens/v018-darkroom-zoom.jpg" alt="Halide v0.1.8 darkroom photo viewer zoomed to 2.5x magnification with reset pill" loading="lazy" referrerpolicy="no-referrer">
+            <img src="assets/screens/v018-darkroom-zoom.jpg" alt="Lumilith v0.1.8 darkroom photo viewer zoomed to 2.5x magnification with reset pill" loading="lazy" referrerpolicy="no-referrer">
           </figure>
         </div>
       </div>
@@ -1312,20 +1312,20 @@ h3 {
 
   <!-- 70 FILM STOCKS CATALOGUE -->
   <section class="section" id="films" aria-labelledby="films-h">
-    <div class="wrap" id="halide-film-catalogue">
+    <div class="wrap" id="lumilith-film-catalogue">
       <div class="section-head">
         <p class="kicker">33&times;33&times;33 Cineon 3D LUT Library</p>
         <h2 id="films-h">70 bundled film stocks</h2>
-        <p class="lead">Every film stock shipped inside Halide, graded on the same daylight reference frame—including LomoChrome Color &rsquo;92 and Kodak Aerochrome III 1443. Filter by emulsion family, search by brand or ISO, or open any stock for a live before-and-after wipe.</p>
+        <p class="lead">Every film stock shipped inside Lumilith, graded on the same daylight reference frame—including LomoChrome Color &rsquo;92 and Kodak Aerochrome III 1443. Filter by emulsion family, search by brand or ISO, or open any stock for a live before-and-after wipe.</p>
       </div>
 
-      <div class="halide-film-toolbar">
-        <div class="halide-film-filters" role="tablist" aria-label="Filter film stocks by emulsion group" data-film-filters></div>
-        <div class="halide-film-controls">
-          <label class="skip-link" for="halide-film-search-input">Search film stocks</label>
-          <input id="halide-film-search-input" class="halide-film-search" type="search" placeholder="Search Kodak, LomoChrome, Aerochrome, 400…" autocomplete="off" data-film-search>
-          <label class="skip-link" for="halide-film-sort-select">Sort film stocks</label>
-          <select id="halide-film-sort-select" class="halide-film-sort" data-film-sort>
+      <div class="lumilith-film-toolbar">
+        <div class="lumilith-film-filters" role="tablist" aria-label="Filter film stocks by emulsion group" data-film-filters></div>
+        <div class="lumilith-film-controls">
+          <label class="skip-link" for="lumilith-film-search-input">Search film stocks</label>
+          <input id="lumilith-film-search-input" class="lumilith-film-search" type="search" placeholder="Search Kodak, LomoChrome, Aerochrome, 400…" autocomplete="off" data-film-search>
+          <label class="skip-link" for="lumilith-film-sort-select">Sort film stocks</label>
+          <select id="lumilith-film-sort-select" class="lumilith-film-sort" data-film-sort>
             <option value="catalog">Catalog order</option>
             <option value="iso-asc">ISO: low to high</option>
             <option value="iso-desc">ISO: high to low</option>
@@ -1335,9 +1335,9 @@ h3 {
         </div>
       </div>
 
-      <p class="halide-film-status" aria-live="polite" data-film-count>Loading 70 bundled film stocks…</p>
-      <div class="halide-film-grid" data-film-grid></div>
-      <div class="halide-film-more" data-film-more-wrap hidden>
+      <p class="lumilith-film-status" aria-live="polite" data-film-count>Loading 70 bundled film stocks…</p>
+      <div class="lumilith-film-grid" data-film-grid></div>
+      <div class="lumilith-film-more" data-film-more-wrap hidden>
         <button type="button" class="btn btn--secondary" data-film-more>Show all 70 film stocks</button>
       </div>
     </div>
@@ -1349,7 +1349,7 @@ h3 {
       <div class="section-head">
         <p class="kicker">Native C++ OpenGL ES 3.0 &amp; Camera2 RAW16</p>
         <h2 id="pipeline-h">Real-time optical shader pipeline</h2>
-        <p class="lead">Raw Bayer frames stream straight from Camera2 into Halide's zero-copy C++ GLES3 renderer—preserving sensor headroom, eliminating blown-highlight purple casts, and applying edge-preserving denoise before film grading.</p>
+        <p class="lead">Raw Bayer frames stream straight from Camera2 into Lumilith's zero-copy C++ GLES3 renderer—preserving sensor headroom, eliminating blown-highlight purple casts, and applying edge-preserving denoise before film grading.</p>
       </div>
 
       <div class="pipeline-diagram" role="img" aria-label="Camera2 RAW16 flows through dynamic clip-ceiling highlight reconstruction, joint luma/chroma bilateral noise reduction, 33-cube Cineon LUT and halation shaders, into 16-bit DNG, film JPEG, and 10-bit HEVC outputs.">
@@ -1432,7 +1432,7 @@ h3 {
           <img src="assets/screens/v018-editorial-banner.jpg" alt="35mm film color rendition of an alpine coastline at golden hour demonstrating clean highlight roll-off and shadow depth" loading="lazy" referrerpolicy="no-referrer">
           <figcaption class="shot-caption">Clean neutral highlights &amp; natural Cineon roll-off</figcaption>
         </figure>
-        <ul class="spec-list" aria-label="Halide Gradle modules">
+        <ul class="spec-list" aria-label="Lumilith Gradle modules">
           <li>
             <span class="spec-list__name">:app<small>Pentax K1000 Compose UI, 70 LUT drawer, zoomable Light Table</small></span>
             <span class="spec-list__val">Compose UI</span>
@@ -1473,7 +1473,7 @@ h3 {
           <ul class="spec-list" style="margin-top: 24px;">
             <li>
               <span class="spec-list__name">Latest APK release<small data-release-apk-meta>v0.1.8 prebuilt Android 13+ package</small></span>
-              <a class="spec-list__val" href="https://github.com/sunjoy88/halide/releases/latest">Download APK &rarr;</a>
+              <a class="spec-list__val" href="https://github.com/sunjoy88/lumilith/releases/latest">Download APK &rarr;</a>
             </li>
             <li>
               <span class="spec-list__name">Full release history<small data-release-history-meta>v0.1.8 through v0.1.1 engineering notes</small></span>
@@ -1485,7 +1485,7 @@ h3 {
             </li>
             <li>
               <span class="spec-list__name">Post-production &amp; LUT guides<small>DNG workflows, Gyroflow sync, custom .cube stocks</small></span>
-              <a class="spec-list__val" href="https://github.com/sunjoy88/halide/blob/main/docs/POST_PRODUCTION.md">Read guide &rarr;</a>
+              <a class="spec-list__val" href="https://github.com/sunjoy88/lumilith/blob/main/docs/POST_PRODUCTION.md">Read guide &rarr;</a>
             </li>
           </ul>
         </div>
@@ -1496,20 +1496,20 @@ h3 {
               <span>Local Gradle build</span>
               <button type="button" class="copy-btn" data-copy-build>Copy</button>
             </div>
-            <pre><code id="build-snippet">git clone https://github.com/sunjoy88/halide.git
-cd halide
+            <pre><code id="build-snippet">git clone https://github.com/sunjoy88/lumilith.git
+cd lumilith
 ./gradlew testDebugUnitTest assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
           </div>
           <div class="hero__cta" style="margin-top: 18px;">
-            <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/download/v0.1.8/Halide-v0.1.8.apk" data-release-cta>Download v0.1.8 APK</a>
+            <a class="btn btn--primary" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.8/Lumilith-v0.1.8.apk" data-release-cta>Download v0.1.8 APK</a>
             <a class="btn btn--secondary" href="changelog.html">View Changelog</a>
           </div>
         </div>
       </div>
 
       <!-- RELEASE_CHANGELOG_START -->
-      <ul class="changelog" aria-label="Recent Halide releases" data-release-list>
+      <ul class="changelog" aria-label="Recent Lumilith releases" data-release-list>
         <li>
           <div class="changelog__head">
             <span class="changelog__title">Live EV Compensation Fix, Centered Controls, Photo Zoom &amp; Noise Reduction</span>
@@ -1547,7 +1547,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
             <span class="changelog__title">Titanium Shutter Identity, Barlow Condensed UI &amp; Expanding Iris Splash</span>
             <span class="changelog__ver">v0.1.4</span>
           </div>
-          <p>Titanium 7-Blade Shutter Brand Identity: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and HALIDE tracked calibration lockup. Mechanical Expanding Iris Launch Splash (ShutterSplashOverlay): Added a native dark splash transition that settles briefly on the HALIDE lockup, then expands and twists its 7 articulated titanium blades smoothly outward to…</p>
+          <p>Titanium 7-Blade Shutter Brand Identity: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and LUMILITH tracked calibration lockup. Mechanical Expanding Iris Launch Splash (ShutterSplashOverlay): Added a native dark splash transition that settles briefly on the LUMILITH lockup, then expands and twists its 7 articulated titanium blades smoothly outward to…</p>
           <a class="changelog__link" href="changelog.html#v0.1.4">Read v0.1.4 changelog &rarr;</a>
         </li>
         <li>
@@ -1573,24 +1573,24 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
       </div>
       <div class="faq-list">
         <article class="faq-item">
-          <h3>Which Android devices support Halide?</h3>
+          <h3>Which Android devices support Lumilith?</h3>
           <p>Any Android 13 (API 33) or newer handset exposing Camera2 <code>RAW_SENSOR</code> capability works across wide, ultra-wide, and telephoto physical lenses with continuous AF, tap-to-focus, double-tap AF lock, and live EV compensation.</p>
         </article>
         <article class="faq-item">
           <h3>How does Noise Reduction work without softening film grain?</h3>
-          <p>Halide's edge-preserving joint luma/chroma bilateral denoiser runs in linear sensor RGB <em>before</em> the Cineon film curve and organic silver-halide grain pass—removing digital high-ISO color blotches while preserving crisp detail and authentic film texture.</p>
+          <p>Lumilith's edge-preserving joint luma/chroma bilateral denoiser runs in linear sensor RGB <em>before</em> the Cineon film curve and organic silver-lumilith grain pass—removing digital high-ISO color blotches while preserving crisp detail and authentic film texture.</p>
         </article>
         <article class="faq-item">
           <h3>Where are DNG negatives, film JPEGs, and videos saved?</h3>
-          <p>Developed film JPEGs save to <code>Pictures/Halide</code>, paired 16-bit DNG negatives save to <code>DCIM/Halide-RAW</code>, and 10-bit HEVC clips with 960 Hz <code>.gcsv</code> Gyroflow sidecars save to <code>Movies/Halide</code>.</p>
+          <p>Developed film JPEGs save to <code>Pictures/Lumilith</code>, paired 16-bit DNG negatives save to <code>DCIM/Lumilith-RAW</code>, and 10-bit HEVC clips with 960 Hz <code>.gcsv</code> Gyroflow sidecars save to <code>Movies/Lumilith</code>.</p>
         </article>
         <article class="faq-item">
           <h3>Can I import my own .cube LUTs?</h3>
           <p>Yes. Open Camera Settings to import any standard 33&times;33&times;33 <code>.cube</code> LUT for live Pro Log preview grading, or author custom Cineon stocks using the bundled <code>catalog.json</code> schema.</p>
         </article>
         <article class="faq-item">
-          <h3>What inspired Halide's 35mm film simulation engine?</h3>
-          <p>Halide's Cineon 3D LUT color science, scanner auto-key metering, and non-self-blooming halation model were inspired by HNGSeries' <em>mfilm-canon-film-simulation</em> Magic Lantern project.</p>
+          <h3>What inspired Lumilith's 35mm film simulation engine?</h3>
+          <p>Lumilith's Cineon 3D LUT color science, scanner auto-key metering, and non-self-blooming halation model were inspired by HNGSeries' <em>mfilm-canon-film-simulation</em> Magic Lantern project.</p>
         </article>
       </div>
     </div>
@@ -1601,17 +1601,17 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
   <div class="wrap">
     <div class="footer__cta">
       <div>
-        <h2 data-release-footer-heading>Download Halide v0.1.8</h2>
+        <h2 data-release-footer-heading>Download Lumilith v0.1.8</h2>
         <p class="lead">Six modular Gradle libraries for Camera2 RAW16, native OpenGL ES 3.0 film simulation, and 10-bit HEVC cinema.</p>
       </div>
-      <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/download/v0.1.8/Halide-v0.1.8.apk" data-release-download>Download APK</a>
+      <a class="btn btn--primary" href="https://github.com/sunjoy88/lumilith/releases/download/v0.1.8/Lumilith-v0.1.8.apk" data-release-download>Download APK</a>
     </div>
 
     <div class="footer__cols">
       <div>
         <a class="brand" href="#top">
-          <img src="assets/halide-icon-64.png" alt="" width="24" height="24" referrerpolicy="no-referrer">
-          <span>Halide</span>
+          <img src="assets/lumilith-icon-64.png" alt="" width="24" height="24" referrerpolicy="no-referrer">
+          <span>Lumilith</span>
         </a>
         <p class="lead" style="font-size: 14px; margin-top: 10px;">Android RAW camera and 35mm cinema studio.</p>
       </div>
@@ -1628,59 +1628,59 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
         <h3>Documentation</h3>
         <ul>
           <li><a href="changelog.html">Changelog</a></li>
-          <li><a href="https://github.com/sunjoy88/halide/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
-          <li><a href="https://github.com/sunjoy88/halide/blob/main/docs/POST_PRODUCTION.md">Post Production</a></li>
-          <li><a href="https://github.com/sunjoy88/halide/blob/main/docs/MODDING.md">LUT Modding</a></li>
+          <li><a href="https://github.com/sunjoy88/lumilith/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+          <li><a href="https://github.com/sunjoy88/lumilith/blob/main/docs/POST_PRODUCTION.md">Post Production</a></li>
+          <li><a href="https://github.com/sunjoy88/lumilith/blob/main/docs/MODDING.md">LUT Modding</a></li>
         </ul>
       </div>
       <div class="footer__col">
         <h3>Project</h3>
         <ul>
           <li><a href="changelog.html">Release Changelog</a></li>
-          <li><a href="https://github.com/sunjoy88/halide/releases/latest">Latest Release</a></li>
-          <li><a href="https://github.com/sunjoy88/halide/issues">Report an Issue</a></li>
+          <li><a href="https://github.com/sunjoy88/lumilith/releases/latest">Latest Release</a></li>
+          <li><a href="https://github.com/sunjoy88/lumilith/issues">Report an Issue</a></li>
           <li><a href="https://github.com/HNGSeries/mfilm-canon-film-simulation">M-film by HNGSeries</a></li>
         </ul>
       </div>
     </div>
 
     <div class="footer__legal">
-      <span>&copy; 2026 Halide Camera Project &middot; Inspired by HNGSeries mfilm-canon-film-simulation</span>
+      <span>&copy; 2026 Lumilith Camera Project &middot; Inspired by HNGSeries mfilm-canon-film-simulation</span>
       <span>Android API 33+ &middot; Camera2 RAW16 &middot; OpenGL ES 3.0</span>
     </div>
   </div>
 </footer>
 
 <!-- Interactive Film Stock Before/After Modal -->
-<dialog id="halide-film-dialog" class="halide-film-dialog" aria-labelledby="halide-film-dialog-title">
-  <div class="halide-film-dialog__head" data-modal-head>
-    <div class="halide-film-dialog__id">
-      <span class="halide-film-card__swatch" data-modal-swatch aria-hidden="true"></span>
+<dialog id="lumilith-film-dialog" class="lumilith-film-dialog" aria-labelledby="lumilith-film-dialog-title">
+  <div class="lumilith-film-dialog__head" data-modal-head>
+    <div class="lumilith-film-dialog__id">
+      <span class="lumilith-film-card__swatch" data-modal-swatch aria-hidden="true"></span>
       <div>
-        <p class="halide-film-dialog__brand" data-modal-brand></p>
-        <h3 id="halide-film-dialog-title" class="halide-film-dialog__title" data-modal-title></h3>
+        <p class="lumilith-film-dialog__brand" data-modal-brand></p>
+        <h3 id="lumilith-film-dialog-title" class="lumilith-film-dialog__title" data-modal-title></h3>
       </div>
     </div>
-    <div class="halide-film-dialog__nav">
-      <span class="halide-film-dialog__counter" data-modal-counter></span>
-      <button type="button" class="halide-film-dialog__btn" data-modal-prev aria-label="Previous film stock">&larr;</button>
-      <button type="button" class="halide-film-dialog__btn" data-modal-next aria-label="Next film stock">&rarr;</button>
-      <button type="button" class="halide-film-dialog__btn" data-modal-close aria-label="Close film stock inspector">&times;</button>
+    <div class="lumilith-film-dialog__nav">
+      <span class="lumilith-film-dialog__counter" data-modal-counter></span>
+      <button type="button" class="lumilith-film-dialog__btn" data-modal-prev aria-label="Previous film stock">&larr;</button>
+      <button type="button" class="lumilith-film-dialog__btn" data-modal-next aria-label="Next film stock">&rarr;</button>
+      <button type="button" class="lumilith-film-dialog__btn" data-modal-close aria-label="Close film stock inspector">&times;</button>
     </div>
   </div>
-  <div class="halide-film-dialog__body">
-    <div class="halide-compare" data-compare-stage>
-      <img class="halide-compare__img" src="assets/films/reference.jpg" alt="Original ungraded daylight reference frame" width="512" height="288" referrerpolicy="no-referrer">
-      <img class="halide-compare__img halide-compare__after" src="assets/films/previews/portra400.jpg" alt="Film stock preview" width="512" height="288" data-modal-after-img referrerpolicy="no-referrer">
-      <div class="halide-compare__line" aria-hidden="true">
-        <span class="halide-compare__knob">&harr;</span>
+  <div class="lumilith-film-dialog__body">
+    <div class="lumilith-compare" data-compare-stage>
+      <img class="lumilith-compare__img" src="assets/films/reference.jpg" alt="Original ungraded daylight reference frame" width="512" height="288" referrerpolicy="no-referrer">
+      <img class="lumilith-compare__img lumilith-compare__after" src="assets/films/previews/portra400.jpg" alt="Film stock preview" width="512" height="288" data-modal-after-img referrerpolicy="no-referrer">
+      <div class="lumilith-compare__line" aria-hidden="true">
+        <span class="lumilith-compare__knob">&harr;</span>
       </div>
-      <span class="halide-compare__tag halide-compare__tag--left">Original</span>
-      <span class="halide-compare__tag halide-compare__tag--right" data-modal-after-label>Portra 400</span>
-      <input class="halide-compare__range" type="range" min="0" max="100" value="56" aria-label="Compare original reference frame with film stock simulation" data-compare-range>
+      <span class="lumilith-compare__tag lumilith-compare__tag--left">Original</span>
+      <span class="lumilith-compare__tag lumilith-compare__tag--right" data-modal-after-label>Portra 400</span>
+      <input class="lumilith-compare__range" type="range" min="0" max="100" value="56" aria-label="Compare original reference frame with film stock simulation" data-compare-range>
     </div>
-    <p class="halide-film-dialog__desc" data-modal-desc></p>
-    <dl class="halide-film-specs" data-modal-specs></dl>
+    <p class="lumilith-film-dialog__desc" data-modal-desc></p>
+    <dl class="lumilith-film-specs" data-modal-specs></dl>
   </div>
 </dialog>
 

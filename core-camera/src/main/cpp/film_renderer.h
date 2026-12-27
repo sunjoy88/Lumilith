@@ -7,7 +7,7 @@
 struct LookParams;
 
 /**
- * Multi-pass GLES3 M-Film color & optical pipeline:
+ * Multi-pass GLES3 Lumilith color & optical pipeline:
  *  - Pass 1: Edge-aware bilinear Bayer debayer + lens shading + WB + D65 sRGB matrix -> linear FBO.
  *  - Key Pass: 16x12 16-bit packed luma reduction -> smoothed scanner auto-key 0.11 gain.
  *  - Halation Pass: Quarter-res excess-above-threshold extract + separable Gaussian blur.
@@ -162,6 +162,7 @@ private:
         GLint grain = -1, grainSize = -1, frameSeed = -1;
         GLint logProfile = -1, scopes = -1, falseColor = -1;
         GLint zebras = -1, zebraHi = -1, peaking = -1, peakGain = -1;
+        GLint effectMode = -1;
     } uComp_;
 
     bool ready_ = false;

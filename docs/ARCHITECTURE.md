@@ -66,7 +66,7 @@ waveform. Presets are one JSON file each under `filesDir/presets`.
 
 ## Output
 
-`Android/data/com.cinemacamera/files/clips/TAKE_*.mp4` (flat-log HEVC) + `TAKE_*.gcsv`.
+`Android/data/com.lumilith.camera/files/clips/TAKE_*.mp4` (flat-log HEVC) + `TAKE_*.gcsv`.
 
 ## Threading rules (do not break)
 

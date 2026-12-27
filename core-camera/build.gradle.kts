@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.cinemacamera.camera"
+    namespace = "com.lumilith.engine"
     compileSdk = 36
     ndkVersion = "27.2.12479018"
 

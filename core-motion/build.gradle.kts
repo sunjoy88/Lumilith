@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.cinemacamera.motion"
+    namespace = "com.lumilith.motion"
     compileSdk = 36
 
     defaultConfig {

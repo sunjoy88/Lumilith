@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build & verify all 69 M-Film + Aerochrome film stocks and LOOK00..LOOK68 LUT assets for Android.
+"""Build & verify all 69 Lumilith + Aerochrome film stocks and LOOK00..LOOK68 LUT assets for Android.
 
 Usage:
     python tools/build_films.py --mfilm-src <path-to-mfilm-repo>
@@ -192,7 +192,7 @@ def build_from_mfilm(mfilm_src: Path, fetch_luts: bool) -> None:
     shelf_keys = built_keys + [k for k in mf_films.FILMS if k not in built_keys]
     assert len(shelf_keys) == 68, f"Expected 68 stocks, got {len(shelf_keys)}"
 
-    # Cineon 33x33x33 grid (red changes fastest, matching M-Film LOOKnn.LUT)
+    # Cineon 33x33x33 grid (red changes fastest, matching Lumilith LOOKnn.LUT)
     g = np.arange(GRID, dtype=np.float32) / (GRID - 1)
     b_g, g_g, r_g = np.meshgrid(g, g, g, indexing="ij")
     lin_grid = mf_lut.decode(np.stack([r_g, g_g, b_g], axis=-1).reshape(-1, 3), "cineon")
@@ -217,7 +217,7 @@ def build_from_mfilm(mfilm_src: Path, fetch_luts: bool) -> None:
         lhash = mf_gen.look_hash(key, look_bytes)
         header = b"FOL1" + struct.pack("<I", lhash)
 
-        # Resolve color table source using exact M-Film precedence:
+        # Resolve color table source using exact Lumilith precedence:
         # 1. spektrafilm (9 stocks) -> 2. Film-Luts .cube (53 stocks) -> 3. analytical look model (6 stocks)
         cube_path = mf_lut.find(key) if idx >= len(built_keys) else None
         if key in mf_spektra.KEYS:

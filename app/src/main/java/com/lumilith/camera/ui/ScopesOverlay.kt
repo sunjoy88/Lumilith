@@ -1,0 +1,179 @@
+package com.lumilith.camera.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.lumilith.engine.TapFocusMapper
+import com.lumilith.domain.WaveformData
+
+/**
+ * Architectural framing reticle & rule-of-thirds grid aligned 1:1 with the
+ * actively cropped GL viewfinder viewport in both portrait and landscape.
+ */
+@Composable
+fun FramingGuideOverlay(
+    guideAspect: Float,
+    rawWidth: Int,
+    rawHeight: Int,
+    previewRotDeg: Int,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+
+        val vp = TapFocusMapper.computePreviewViewport(
+            surfaceW = w.toInt().coerceAtLeast(1),
+            surfaceH = h.toInt().coerceAtLeast(1),
+            rawW = rawWidth.coerceAtLeast(1),
+            rawH = rawHeight.coerceAtLeast(1),
+            previewRotDeg = previewRotDeg,
+            cropAspect = guideAspect,
+        )
+        val rectLeft = vp.x
+        val rectTop = vp.y
+        val fw = vp.width
+        val fh = vp.height
+        val rectRight = rectLeft + fw
+        val rectBottom = rectTop + fh
+
+        // Precision hairline active frame matching the cropped GL viewport
+        drawRect(
+            color = K1000EngravedWhite.copy(alpha = if (guideAspect > 0.05f) 0.34f else 0.16f),
+            topLeft = Offset(rectLeft, rectTop),
+            size = Size(fw, fh),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+        )
+
+        // Ultra-thin Hairline Rule-of-Thirds Grid (border-engraved-white/20)
+        val sw = 0.85.dp.toPx()
+        val ruleColor = K1000EngravedWhite.copy(alpha = 0.20f)
+        drawLine(ruleColor, Offset(rectLeft + fw / 3f, rectTop), Offset(rectLeft + fw / 3f, rectBottom), strokeWidth = sw)
+        drawLine(ruleColor, Offset(rectLeft + 2f * fw / 3f, rectTop), Offset(rectLeft + 2f * fw / 3f, rectBottom), strokeWidth = sw)
+        drawLine(ruleColor, Offset(rectLeft, rectTop + fh / 3f), Offset(rectRight, rectTop + fh / 3f), strokeWidth = sw)
+        drawLine(ruleColor, Offset(rectLeft, rectTop + 2f * fh / 3f), Offset(rectRight, rectTop + 2f * fh / 3f), strokeWidth = sw)
+    }
+}
+
+/**
+ * Live luminance waveform monitor (IRE 0..100).
+ * Uses `compact = true` for the subtle corner HUD in STILL mode,
+ * or `compact = false` for CINE's full-telemetry scope dock.
+ */
+@Composable
+fun WaveformOverlay(
+    data: WaveformData?,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(SpecCellRadius)
+    val boxSizeMod = if (compact) {
+        Modifier.size(width = 96.dp, height = 44.dp)
+    } else {
+        Modifier.size(width = 160.dp, height = 74.dp)
+    }
+    Column(
+        modifier = modifier
+            .then(boxSizeMod)
+            .clip(shape)
+            .background(if (compact) ScrimHud else Color(0xD8060606))
+            .border(1.dp, if (compact) HairlineScrim else HairlineRule, shape)
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .semantics { contentDescription = "Live Luminance Waveform Monitor" }
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MonoText(
+                text = "WFM",
+                color = LiveGreen,
+                size = if (compact) 8 else 9,
+                weight = FontWeight.Bold,
+            )
+            MonoText(
+                text = if (compact) "IRE" else "0–100 IRE",
+                color = TextFaint,
+                size = if (compact) 8 else 9,
+            )
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                // 0 / 50 / 100 IRE graticule lines
+                val gratColor = HairlineSubtle
+                listOf(0.05f, 0.5f, 0.95f).forEach { frac ->
+                    val y = h * frac
+                    drawLine(
+                        color = gratColor,
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 0.75.dp.toPx(),
+                    )
+                }
+
+                if (data != null && data.cols > 0 && data.rows > 0) {
+                    val cols = data.cols
+                    val rows = data.rows
+                    val bins = data.bins
+                    val cellW = w / cols
+                    val cellH = h / rows
+                    for (c in 0 until cols) {
+                        val x = c * cellW
+                        for (r in 0 until rows) {
+                            val raw = bins[r * cols + c].toInt() and 0xFF
+                            if (raw == 0) continue
+                            val y = (rows - 1 - r) * cellH
+                            val alpha = (raw / 255f).coerceIn(0.22f, 1f)
+                            val dotColor = if (r >= (rows * 0.9f).toInt()) {
+                                FilmVermilion.copy(alpha = alpha)
+                            } else {
+                                LiveGreen.copy(alpha = alpha)
+                            }
+                            drawRect(
+                                color = dotColor,
+                                topLeft = Offset(x, y),
+                                size = Size(cellW.coerceAtLeast(1.2f), cellH.coerceAtLeast(1.2f)),
+                            )
+                        }
+                    }
+                } else {
+                    // Clean waiting sweep baseline when no RAW frame has arrived yet
+                    drawLine(
+                        color = LiveGreen.copy(alpha = 0.35f),
+                        start = Offset(0f, h * 0.75f),
+                        end = Offset(w, h * 0.75f),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+            }
+        }
+    }
+}

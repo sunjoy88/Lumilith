@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.cinemacamera.domain"
+    namespace = "com.lumilith.domain"
     compileSdk = 36
 
     defaultConfig {

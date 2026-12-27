@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate structured, human-readable Halide release notes from CHANGELOG.md or Git commits.
+"""Generate structured, human-readable Lumilith release notes from CHANGELOG.md or Git commits.
 
 Priority:
 1. Explicit `## <tag>` section in CHANGELOG.md (if present and non-generic).
@@ -231,7 +231,7 @@ def get_commits_from_github_compare(
     url = f"https://api.github.com/repos/{repo}/compare/{prev_tag}...{tag}"
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "halide-release-notes",
+        "User-Agent": "lumilith-release-notes",
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -386,7 +386,7 @@ def build_title_from_buckets(
         picks.append(clean_headline(improvements[0]))
 
     if not picks:
-        return f"Halide {tag} Updates"
+        return f"Lumilith {tag} Updates"
     return " & ".join(picks)
 
 
@@ -468,7 +468,7 @@ def generate_notes_for_tag(
         section = extract_changelog_section(changelog_path, tag)
         if section:
             m = re.match(rf"^##\s+{re.escape(tag)}(?:\s*[—–-]\s*([^\n]+))?", section)
-            title = (m.group(1) or f"Halide {tag}").strip() if m else f"Halide {tag}"
+            title = (m.group(1) or f"Lumilith {tag}").strip() if m else f"Lumilith {tag}"
             if include_footer:
                 section = (
                     section
@@ -490,10 +490,10 @@ def generate_notes_for_tag(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate categorized Halide release notes from CHANGELOG.md or commits.")
+    parser = argparse.ArgumentParser(description="Generate categorized Lumilith release notes from CHANGELOG.md or commits.")
     parser.add_argument("--tag", required=True, help="Release tag (e.g. v0.2.1)")
     parser.add_argument("--prev-tag", default=None, help="Optional previous release tag")
-    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "sunjoy88/halide"))
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "sunjoy88/lumilith"))
     parser.add_argument("--changelog", default="CHANGELOG.md")
     parser.add_argument("--out", default="release-notes.md")
     parser.add_argument("--no-footer", action="store_true", help="Omit APK/checksum footer line")

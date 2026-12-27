@@ -2,6 +2,6 @@
 <paths>
     <!-- Matches context.getExternalFilesDir(null)/clips, where recorded takes land. -->
     <external-files-path name="clips" path="clips/" />
-    <external-files-path name="dng_raw" path="DCIM/Halide-RAW/" />
+    <external-files-path name="dng_raw" path="DCIM/Lumilith-RAW/" />
     <cache-path name="shared_watermarked" path="shared_watermarked/" />
 </paths>

@@ -2,7 +2,7 @@
 """Generate the Lomography LomoChrome Color '92 (ISO 400 C-41) 33^3 Cineon FOL1 3D LUT.
 
 Calibrated from The Darkroom reference scans (thedarkroom.com/film/lomochrome-color-92/)
-and aligned to Halide's Cineon log film pipeline (Portra 400 / Pro 400H anchor):
+and aligned to Lumilith's Cineon log film pipeline (Portra 400 / Pro 400H anchor):
   - Medium exposure latitude C-41 negative curve with soft creamy highlight roll-off
     and velvety lifted shadow toe (never harshly clipped)
   - Signature Color '92 split-tone crossover:
@@ -95,7 +95,7 @@ def gauss_hue(h: float, center: float, sigma: float) -> float:
 
 
 def c41_neg_curve(x: float, slope: float, pivot: float, black: float, white: float) -> float:
-    """Medium-latitude C-41 color negative H&D curve calibrated to Halide's Portra/Pro400H scale."""
+    """Medium-latitude C-41 color negative H&D curve calibrated to Lumilith's Portra/Pro400H scale."""
     xx = math.log2(max(x, 1e-6) / 0.18) - pivot
     k = 4.0 * slope / (white - black)
     return black + (white - black) / (1.0 + math.exp(-k * xx))
@@ -189,7 +189,7 @@ def lomochrome92_transform(lr: float, lg: float, lb: float) -> tuple[float, floa
     gl *= 1.0 + 0.010 * cool_day + 0.075 * warm_toe + 0.015 * flat_muted_warm
     bl *= 1.0 + 0.140 * cool_day - 0.280 * warm_toe - 0.020 * flat_muted_warm
 
-    # --- 4. Medium-Latitude C-41 Characteristic Curve (Aligned to Halide's Portra/Pro400H Anchor) ---
+    # --- 4. Medium-Latitude C-41 Characteristic Curve (Aligned to Lumilith's Portra/Pro400H Anchor) ---
     # 18% grey lands around ~138-146 (cool slate), shadows lift gently in warm olive,
     # and bright daylight highlights roll off smoothly in cool cyan-blue.
     out_r = c41_neg_curve(rl, slope=0.194, pivot=-0.32, black=0.024, white=0.922)
@@ -215,7 +215,7 @@ def build_lut() -> tuple[bytes, int]:
                 payload[pos + 2] = int(b * 255.0 + 0.5)
                 pos += 3
 
-    digest = hashlib.sha256(b"halide-lomochrome92-v1:" + bytes(payload)).digest()
+    digest = hashlib.sha256(b"lumilith-lomochrome92-v1:" + bytes(payload)).digest()
     look_hash = struct.unpack_from("<I", digest, 0)[0]
     header = b"FOL1" + struct.pack("<I", look_hash)
     return header + bytes(payload), look_hash

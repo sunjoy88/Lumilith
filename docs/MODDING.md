@@ -1,6 +1,6 @@
 # Modding Guide
 
-CinemaCamera is built to be forked and extended. Every subsystem hides behind a small
+Lumilith is built to be forked and extended. Every subsystem hides behind a small
 interface in `core-domain`, bound via Hilt — swap the binding, ship your variant.
 
 ## Extension points

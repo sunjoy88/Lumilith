@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.cinemacamera.gimbal"
+    namespace = "com.lumilith.gimbal"
     compileSdk = 36
 
     defaultConfig {

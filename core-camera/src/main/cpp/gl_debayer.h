@@ -37,8 +37,8 @@ struct LookParams {
     // Automatically tracks hardware clipping below reported SENSOR_INFO_WHITE_LEVEL.
     float rawClipNorm[3] = {1.f, 1.f, 1.f};
 
-    // M-Film 69-stock film simulation parameters
-    int   filmEnabled = 0;       // 1 = M-Film linear sRGB + auto-key + halation + Cineon + LUT + grain
+    // Lumilith 69-stock film simulation parameters
+    int   filmEnabled = 0;       // 1 = Lumilith linear sRGB + auto-key + halation + Cineon + LUT + grain
     float filmEvOffset = 0.3f;
     float filmAutoKeyTarget = 0.11f;
     int   filmAutoKeyOn = 1;
@@ -52,6 +52,7 @@ struct LookParams {
     float filmMonoMix[3] = {0.f, 0.f, 0.f};
     float filmLutStrength = 1.0f;
     bool  bakeFilmInVideo = true;
+    int   effectMode = 0;        // 0 = none, 1 = dither, 2 = vibrant ASCII, 3 = blob tracking
     float digitalZoom = 1.0f;
     float cropAspect = 0.0f; // 0 = full open-gate sensor; >0 = target long-edge/short-edge aspect ratio
     int   previewRotDeg = 0;

@@ -19,7 +19,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CinemaCamera"
+rootProject.name = "Lumilith"
 include(":app")
 include(":core-domain")
 include(":core-camera")
