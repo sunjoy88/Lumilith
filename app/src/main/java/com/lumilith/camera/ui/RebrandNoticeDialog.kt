@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -140,19 +141,21 @@ fun RebrandNoticeDialog(
                 contentAlignment = Alignment.Center,
             ) {
                 if (oldAlpha > 0.01f) {
-                    MachinedLabel(
+                    Text(
                         text = "HALIDE",
                         color = Color(0xFFA7A298).copy(alpha = oldAlpha),
                         fontSize = 22.sp,
+                        fontFamily = BarlowCondensed,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 5.sp,
                     )
                 }
                 if (newAlpha > 0.01f) {
-                    MachinedLabel(
+                    Text(
                         text = "LUMILITH",
                         color = Color(0xFFE5BE72).copy(alpha = newAlpha),
                         fontSize = 24.sp,
+                        fontFamily = BarlowCondensed,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 5.5.sp,
                     )
@@ -161,10 +164,11 @@ fun RebrandNoticeDialog(
 
             Spacer(Modifier.height(14.dp))
 
-            MachinedLabel(
+            Text(
                 text = "Halide is now called Lumilith.",
-                color = K1000OffWhite,
+                color = K1000EngravedWhite,
                 fontSize = 15.sp,
+                fontFamily = BarlowCondensed,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.2.sp,
                 textAlign = TextAlign.Center,
@@ -173,10 +177,11 @@ fun RebrandNoticeDialog(
 
             Spacer(Modifier.height(8.dp))
 
-            MachinedLabel(
+            Text(
                 text = "Same tactile film engine, with new short LUM_ filenames, GPU effects, double exposure, and automatic archive compatibility.",
                 color = Color(0xFFA4A7AE),
                 fontSize = 12.sp,
+                fontFamily = BarlowCondensed,
                 fontWeight = FontWeight.Normal,
                 letterSpacing = 0.1.sp,
                 textAlign = TextAlign.Center,
@@ -198,10 +203,11 @@ fun RebrandNoticeDialog(
                     .clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center,
             ) {
-                MachinedLabel(
+                Text(
                     text = "GOT IT",
                     color = Color(0xFF14120D),
                     fontSize = 13.sp,
+                    fontFamily = JetBrainsMono,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.6.sp,
                 )

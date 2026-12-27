@@ -1373,10 +1373,11 @@ private fun K1000ViewfinderStage(
                         .clickable { viewModel.toggleDoubleExposure() }
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
-                    MachinedLabel(
+                    Text(
                         text = if (doubleExposure.frame1Preview != null) "2X F2" else "2X",
                         color = if (doubleExposure.enabled) Color(0xFF14120D) else Color(0xFFE4E6EB),
                         fontSize = 10.sp,
+                        fontFamily = JetBrainsMono,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp,
                     )
@@ -1396,10 +1397,11 @@ private fun K1000ViewfinderStage(
                                 .clickable { viewModel.setDoubleExposureBlend(mode) }
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                         ) {
-                            MachinedLabel(
+                            Text(
                                 text = mode.label,
                                 color = if (active) K1000GoldenYellow else Color(0xFFB4B8C0),
                                 fontSize = 9.5.sp,
+                                fontFamily = JetBrainsMono,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.5.sp,
                             )
@@ -1413,10 +1415,11 @@ private fun K1000ViewfinderStage(
                                 .clickable { viewModel.cancelDoubleExposure(disableMode = false) }
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                         ) {
-                            MachinedLabel(
+                            Text(
                                 text = "RESET",
                                 color = Color(0xFFFF8F8F),
                                 fontSize = 9.5.sp,
+                                fontFamily = JetBrainsMono,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.5.sp,
                             )
