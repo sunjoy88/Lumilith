@@ -55,7 +55,9 @@ enum class CoachMarkTarget {
     TOP_BAR,
     FILM_CANISTER,
     MODE_ROW,
-    ZOOM_SHUTTER,
+    PRO_MODE_PILL,
+    FEATURE_MENU_BTN,
+    SHUTTER,
 }
 
 private data class CoachMarkStep(
@@ -76,29 +78,43 @@ private val COACH_MARK_STEPS = listOf(
     ),
     CoachMarkStep(
         target = CoachMarkTarget.FILM_CANISTER,
-        title = "Film Stock Explorer",
-        description = "Tap the 35mm film canister at the bottom left to browse the full catalog of film emulsions, video LUTs, and custom .cube LUTs.",
+        title = "Film Stocks & Effects",
+        description = "Tap the 35mm canister to browse film emulsions, video LUTs, custom .cube LUTs, and the new Effects category with Bayer Dither, ASCII Art, and Blob Tracking.",
         anchorTop = false,
         cornerRadiusDp = 18f,
     ),
     CoachMarkStep(
         target = CoachMarkTarget.MODE_ROW,
         title = "Format, Zoom & Camera",
-        description = "Switch JPG/RAW (or MP4/DNG in Video), slide smoothly across optical focal stops, and flip between selfie and rear cameras on one row.",
+        description = "Switch JPG/RAW (or MP4/DNG), slide across optical focal stops, and flip selfie/rear cameras. In Pro mode, the camera flip becomes a quick Photo/Video switch.",
         anchorTop = false,
         cornerRadiusDp = 18f,
     ),
     CoachMarkStep(
-        target = CoachMarkTarget.ZOOM_SHUTTER,
-        title = "Mode Toggle & Shutter",
-        description = "Toggle PHOTO or VIDEO right above the shutter release. In Video mode, use the Dolly button to run smooth focus-locked zooms.",
+        target = CoachMarkTarget.PRO_MODE_PILL,
+        title = "PRO Manual Controls",
+        description = "Tap PRO to unlock rear-camera manual ISO, hardware f-stop (or read-only aperture + Shutter Speed on fixed lenses), and AF/MF focus between the zoom toggles and telemetry strip.",
         anchorTop = false,
-        cornerRadiusDp = 24f,
+        cornerRadiusDp = 22f,
+    ),
+    CoachMarkStep(
+        target = CoachMarkTarget.FEATURE_MENU_BTN,
+        title = "Camera Tools Menu",
+        description = "Tap this button above the camera flip to open the vertical rail for Dolly Zoom, Double Exposure (live ghost overlay), A/B Focus Pull, and Self-Timer (3s / 10s).",
+        anchorTop = true,
+        cornerRadiusDp = 99f,
+    ),
+    CoachMarkStep(
+        target = CoachMarkTarget.SHUTTER,
+        title = "Shutter & Capture",
+        description = "Press the shutter to shoot stills (with active Self-Timer countdown or Double Exposure Frame 1/2) or record manual/auto video. Open the Darkroom gallery from the right.",
+        anchorTop = false,
+        cornerRadiusDp = 42f,
     ),
 )
 
 /**
- * First-launch 4-step coach marks overlay with live measured spotlight cutouts
+ * First-launch & upgrade-aware 6-step coach marks overlay with live measured spotlight cutouts
  * around the exact UI controls being introduced, plus Skip on every step.
  * Can be replayed anytime from Settings -> General -> Replay Camera Guide.
  */
@@ -171,7 +187,7 @@ fun CameraCoachMarksOverlay(
                     .align(if (step.anchorTop) Alignment.TopCenter else Alignment.BottomCenter)
                     .padding(
                         top = if (step.anchorTop) 92.dp else 0.dp,
-                        bottom = if (step.anchorTop) 0.dp else 258.dp,
+                        bottom = if (step.anchorTop) 0.dp else 272.dp,
                     )
                     .fillMaxWidth(),
             ) { idx ->

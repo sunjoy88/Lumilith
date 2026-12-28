@@ -493,7 +493,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Generate categorized Lumilith release notes from CHANGELOG.md or commits.")
     parser.add_argument("--tag", required=True, help="Release tag (e.g. v0.2.1)")
     parser.add_argument("--prev-tag", default=None, help="Optional previous release tag")
-    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "sunjoy88/lumilith"))
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "sunjoy88/halide-dev"))
     parser.add_argument("--changelog", default="CHANGELOG.md")
     parser.add_argument("--out", default="release-notes.md")
     parser.add_argument("--no-footer", action="store_true", help="Omit APK/checksum footer line")

@@ -654,6 +654,7 @@ class Camera2Engine @Inject constructor(
             minZoomRatio = zoomRange?.lower ?: 1f,
             maxDigitalZoom = (zoomRange?.upper ?: 4f).coerceAtLeast(1f),
             aperture = apertures?.firstOrNull() ?: 0f,
+            availableApertures = apertures?.toList()?.distinct()?.sorted() ?: emptyList(),
             supportsRaw = supportsRaw,
             logicalParentId = logicalParentId,
         )
@@ -1584,13 +1585,26 @@ class Camera2Engine @Inject constructor(
         if (!cfg.exposure.auto && manualOk) {
             b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
             val frameNs = 1_000_000_000L / cfg.fps
-            val iso = (dynIso ?: cfg.exposure.iso).coerceIn(sensor!!.isoMin, sensor.isoMax)
+            val isVideoMode = cfg.captureMode == com.lumilith.domain.CaptureMode.VIDEO
+            val maxShutterNs = if (isVideoMode) {
+                minOf(sensor!!.exposureMaxNs, frameNs - 200_000L)
+            } else {
+                minOf(sensor!!.exposureMaxNs, 2_000_000_000L)
+            }.coerceAtLeast(sensor.exposureMinNs)
+            val iso = (dynIso ?: cfg.exposure.iso).coerceIn(sensor.isoMin, sensor.isoMax)
             val shutter = (dynShutterNs ?: cfg.exposure.effectiveShutterNs(cfg.fps))
-                .coerceIn(sensor.exposureMinNs, minOf(sensor.exposureMaxNs, frameNs - 200_000L))
+                .coerceIn(sensor.exposureMinNs, maxShutterNs)
             b.set(CaptureRequest.SENSOR_SENSITIVITY, iso)
             b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, shutter)
-            // Hard CFR: lock the sensor readout cadence, no HAL fps drifting.
-            b.set(CaptureRequest.SENSOR_FRAME_DURATION, frameNs)
+            // Hard CFR in Video mode; allow frame duration to grow for slow-shutter Photos.
+            val frameDurationNs = if (isVideoMode) frameNs else maxOf(frameNs, shutter + 200_000L)
+            b.set(CaptureRequest.SENSOR_FRAME_DURATION, frameDurationNs)
+            if (sensor.availableApertures.size > 1 && cfg.exposure.aperture > 0f) {
+                val chosenAperture = sensor.availableApertures.minByOrNull { kotlin.math.abs(it - cfg.exposure.aperture) }
+                if (chosenAperture != null) {
+                    b.set(CaptureRequest.LENS_APERTURE, chosenAperture)
+                }
+            }
             val hasFlash = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             if (hasFlash) {
                 b.set(

@@ -95,13 +95,13 @@ class ReleaseNotesGeneratorTest(unittest.TestCase):
                     "sections": [],
                     "items": [],
                     "publishedAt": "2026-06-01T12:00:00Z",
-                    "url": "https://github.com/sunjoy88/lumilith/releases/tag/v0.2.1",
+                    "url": "https://github.com/sunjoy88/halide-dev/releases/tag/v0.2.1",
                 }
             ]
             merged = spr.merge_releases(
                 changelog_entries=[],
                 gh_entries=gh_entries,
-                repo="sunjoy88/lumilith",
+                repo="sunjoy88/halide-dev",
                 explicit_tag="v0.2.1",
                 explicit_notes_path=notes_file,
                 allow_commit_enrichment=False,
@@ -111,7 +111,7 @@ class ReleaseNotesGeneratorTest(unittest.TestCase):
             self.assertEqual(rel["title"], "Standard YUV Fallback & Orientation Fixes")
             self.assertEqual([s["heading"] for s in rel["sections"]], ["Features Added", "Issues Fixed"])
 
-            html_out = spr.render_full_changelog_html(merged, "sunjoy88/lumilith")
+            html_out = spr.render_full_changelog_html(merged, "sunjoy88/halide-dev")
             self.assertIn("release-section__title--feat", html_out)
             self.assertIn("release-section__title--fix", html_out)
             self.assertIn("Features Added", html_out)
@@ -123,8 +123,8 @@ class ReleaseNotesGeneratorTest(unittest.TestCase):
         self.assertEqual(spr.normalize_tag("0.2.2"), "v0.2.2")
         self.assertEqual(spr.normalize_tag("v0.2.2"), "v0.2.2")
         self.assertEqual(
-            spr.versioned_apk_url("sunjoy88/lumilith", "0.2.2"),
-            "https://github.com/sunjoy88/lumilith/releases/download/v0.2.2/Lumilith-v0.2.2.apk",
+            spr.versioned_apk_url("sunjoy88/halide-dev", "0.2.2"),
+            "https://github.com/sunjoy88/halide-dev/releases/download/v0.2.2/Lumilith-v0.2.2.apk",
         )
 
         releases = [
@@ -136,26 +136,26 @@ class ReleaseNotesGeneratorTest(unittest.TestCase):
                 "sections": [],
                 "items": [{"text": "Added dark watermark and quartz date stamp.", "subitems": []}],
                 "publishedAt": "2026-12-13T12:00:00Z",
-                "url": "https://github.com/sunjoy88/lumilith/releases/tag/v0.2.2",
-                "apkUrl": spr.versioned_apk_url("sunjoy88/lumilith", "v0.2.2"),
+                "url": "https://github.com/sunjoy88/halide-dev/releases/tag/v0.2.2",
+                "apkUrl": spr.versioned_apk_url("sunjoy88/halide-dev", "v0.2.2"),
             }
         ]
 
-        expected_apk = "https://github.com/sunjoy88/lumilith/releases/download/v0.2.2/Lumilith-v0.2.2.apk"
+        expected_apk = "https://github.com/sunjoy88/halide-dev/releases/download/v0.2.2/Lumilith-v0.2.2.apk"
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             index_path = tmp_dir / "index.html"
             index_path.write_text(
                 (
                     '<p><strong data-release-tag>v0.1.8</strong></p>'
-                    '<a class="btn" href="https://github.com/sunjoy88/lumilith/releases/latest/download/Lumilith-latest.apk" data-release-download>Download APK</a>'
-                    '<a class="btn" href="https://github.com/sunjoy88/lumilith/releases/latest/download/Lumilith-latest.apk" data-release-cta>Download v0.1.8 APK</a>'
+                    '<a class="btn" href="https://github.com/sunjoy88/halide-dev/releases/latest/download/Lumilith-latest.apk" data-release-download>Download APK</a>'
+                    '<a class="btn" href="https://github.com/sunjoy88/halide-dev/releases/latest/download/Lumilith-latest.apk" data-release-cta>Download v0.1.8 APK</a>'
                     '<h2 data-release-footer-heading>Download Lumilith v0.1.8</h2>'
                     '<!-- RELEASE_CHANGELOG_START -->old<!-- RELEASE_CHANGELOG_END -->'
                 ),
                 encoding="utf-8",
             )
-            spr.update_index_html(index_path, releases, "sunjoy88/lumilith")
+            spr.update_index_html(index_path, releases, "sunjoy88/halide-dev")
             updated_index = index_path.read_text(encoding="utf-8")
             self.assertNotIn("Lumilith-latest.apk", updated_index)
             self.assertEqual(updated_index.count(expected_apk), 2)
@@ -167,19 +167,19 @@ class ReleaseNotesGeneratorTest(unittest.TestCase):
                 (
                     '<strong data-release-tag>v0.1.8</strong>'
                     '<span data-release-count>1 release</span>'
-                    '<a class="btn" href="https://github.com/sunjoy88/lumilith/releases/latest/download/Lumilith-latest.apk" data-release-cta>Download v0.1.8 APK</a>'
+                    '<a class="btn" href="https://github.com/sunjoy88/halide-dev/releases/latest/download/Lumilith-latest.apk" data-release-cta>Download v0.1.8 APK</a>'
                     '<!-- CHANGELOG_INDEX_START -->old<!-- CHANGELOG_INDEX_END -->'
                     '<!-- FULL_CHANGELOG_START -->old<!-- FULL_CHANGELOG_END -->'
                 ),
                 encoding="utf-8",
             )
-            spr.update_changelog_page(changelog_path, releases, "sunjoy88/lumilith")
+            spr.update_changelog_page(changelog_path, releases, "sunjoy88/halide-dev")
             updated_changelog = changelog_path.read_text(encoding="utf-8")
             self.assertNotIn("Lumilith-latest.apk", updated_changelog)
             self.assertGreaterEqual(updated_changelog.count(expected_apk), 2)
 
             json_path = tmp_dir / "releases.json"
-            spr.write_releases_json(json_path, releases, "sunjoy88/lumilith")
+            spr.write_releases_json(json_path, releases, "sunjoy88/halide-dev")
             json_text = json_path.read_text(encoding="utf-8")
             self.assertIn(expected_apk, json_text)
             self.assertNotIn("Lumilith-latest.apk", json_text)

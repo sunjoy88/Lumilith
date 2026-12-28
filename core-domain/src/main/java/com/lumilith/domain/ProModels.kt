@@ -28,6 +28,8 @@ data class SensorInfo(
     val maxDigitalZoom: Float = 4f,
     /** LENS_INFO_AVAILABLE_APERTURES[0], f-stop. 0f if unavailable. */
     val aperture: Float = 0f,
+    /** All distinct physical aperture stops reported by LENS_INFO_AVAILABLE_APERTURES. */
+    val availableApertures: List<Float> = emptyList(),
     /** True when the sensor provides Camera2 RAW_SENSOR (16-bit Bayer); false for Standard YUV fallback. */
     val supportsRaw: Boolean = true,
     /** Public logical camera ID advertising this physical sub-camera (for OutputConfiguration.setPhysicalCameraId). */
@@ -83,6 +85,8 @@ data class ExposureSettings(
     /** 0 = derive shutter from [shutterAngle] and fps; else explicit ns. */
     val shutterNs: Long = 0L,
     val shutterAngle: Float = 180f,
+    /** 0f = lens default / auto; > 0f = requested hardware f-stop (variable-aperture sensors). */
+    val aperture: Float = 0f,
 ) {
     fun effectiveShutterNs(fps: Int): Long =
         if (shutterNs > 0) shutterNs
@@ -174,6 +178,8 @@ data class CaptureSettings(
     val noiseReductionLevel: NoiseReductionLevel = NoiseReductionLevel.LOW,
     val stabilizationMode: StabilizationMode = StabilizationMode.AUTO,
     val watermark: WatermarkSettings = WatermarkSettings(),
+    /** Rear-camera-only manual Pro mode toggle orthogonal to PHOTO/VIDEO capture mode. */
+    val proModeEnabled: Boolean = false,
 )
 
 /** Output file format for still photo capture; defaults to High-Resolution JPEG. */

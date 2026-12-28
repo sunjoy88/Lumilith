@@ -105,6 +105,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.lumilith.camera.CameraToolFeature
 import com.lumilith.camera.MainViewModel
 import com.lumilith.camera.RecordingTimerFormatter
 import com.lumilith.camera.diagnostics.IssueKind
@@ -194,6 +195,11 @@ fun CameraScreen(viewModel: MainViewModel) {
     val pendingCrash by viewModel.pendingCrash.collectAsState()
     val rebrandNoticeSeen by viewModel.rebrandNoticeSeen.collectAsState()
     val doubleExposure by viewModel.doubleExposure.collectAsState()
+    val activeCameraFeature by viewModel.activeCameraFeature.collectAsState()
+    val selfTimerDurationS by viewModel.selfTimerDurationS.collectAsState()
+    val selfTimerCountdownS by viewModel.selfTimerCountdownS.collectAsState()
+    val focusA by viewModel.focusA.collectAsState()
+    val focusB by viewModel.focusB.collectAsState()
     val coachMarksCompleted by viewModel.coachMarksCompleted.collectAsState()
     val dollyConfig by viewModel.dollyConfig.collectAsState()
     val dollyRunning by viewModel.dollyRunning.collectAsState()
@@ -202,26 +208,12 @@ fun CameraScreen(viewModel: MainViewModel) {
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var dollySheetOpen by remember { mutableStateOf(false) }
     var activeTopStrip by remember { mutableStateOf(ActiveTopStrip.NONE) }
+    var featureMenuOpen by remember { mutableStateOf(false) }
+    var activeProDial by remember { mutableStateOf(ProDialTarget.NONE) }
     var liveElapsedTickMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var zoomExpanded by remember { mutableStateOf(false) }
     var zoomDragging by remember { mutableStateOf(false) }
     val coachTargetBounds = remember { mutableStateMapOf<CoachMarkTarget, Rect>() }
-    var modePillBounds by remember { mutableStateOf<Rect?>(null) }
-    var shutterBounds by remember { mutableStateOf<Rect?>(null) }
-    val updateZoomShutterBounds: () -> Unit = {
-        val m = modePillBounds
-        val s = shutterBounds
-        when {
-            m != null && s != null -> coachTargetBounds[CoachMarkTarget.ZOOM_SHUTTER] = Rect(
-                left = minOf(m.left, s.left),
-                top = minOf(m.top, s.top),
-                right = maxOf(m.right, s.right),
-                bottom = maxOf(m.bottom, s.bottom),
-            )
-            s != null -> coachTargetBounds[CoachMarkTarget.ZOOM_SHUTTER] = s
-            m != null -> coachTargetBounds[CoachMarkTarget.ZOOM_SHUTTER] = m
-        }
-    }
 
     val activeSensor = remember(sensors, settings.sensorId) {
         sensors.firstOrNull { it.id == settings.sensorId } ?: sensors.firstOrNull()
@@ -254,6 +246,12 @@ fun CameraScreen(viewModel: MainViewModel) {
                 liveElapsedTickMs = SystemClock.elapsedRealtime()
                 delay(250L)
             }
+        }
+    }
+
+    LaunchedEffect(settings.proModeEnabled) {
+        if (!settings.proModeEnabled) {
+            activeProDial = ProDialTarget.NONE
         }
     }
 
@@ -295,16 +293,22 @@ fun CameraScreen(viewModel: MainViewModel) {
 
     BackHandler(
         enabled = feedbackDraft != null ||
+            selfTimerCountdownS > 0 ||
             dollyAfPromptVisible ||
             dollySheetOpen ||
+            featureMenuOpen ||
+            activeProDial != ProDialTarget.NONE ||
             activeSheet != ActiveSheet.NONE ||
             activeTopStrip != ActiveTopStrip.NONE ||
             zoomExpanded,
     ) {
         when {
             feedbackDraft != null -> viewModel.dismissFeedbackSheet()
+            selfTimerCountdownS > 0 -> viewModel.cancelSelfTimer()
             dollyAfPromptVisible -> viewModel.dismissDollyAfPrompt()
             dollySheetOpen -> dollySheetOpen = false
+            featureMenuOpen -> featureMenuOpen = false
+            activeProDial != ProDialTarget.NONE -> activeProDial = ProDialTarget.NONE
             activeSheet != ActiveSheet.NONE -> activeSheet = ActiveSheet.NONE
             activeTopStrip != ActiveTopStrip.NONE -> activeTopStrip = ActiveTopStrip.NONE
             zoomExpanded -> zoomExpanded = false
@@ -318,36 +322,62 @@ fun CameraScreen(viewModel: MainViewModel) {
     val selectCaptureMode: (CaptureMode) -> Unit = { mode ->
         zoomExpanded = false
         activeTopStrip = ActiveTopStrip.NONE
+        featureMenuOpen = false
+        activeProDial = ProDialTarget.NONE
         viewModel.updateSettings { it.copy(captureMode = mode) }
+    }
+    val toggleProMode: () -> Unit = {
+        zoomExpanded = false
+        activeTopStrip = ActiveTopStrip.NONE
+        featureMenuOpen = false
+        activeProDial = ProDialTarget.NONE
+        viewModel.toggleProMode()
+    }
+    val fixedApertureNotice: () -> Unit = {
+        viewModel.uiMessage.value = "Aperture is fixed on this rear lens — adjust Shutter or ISO"
     }
     val toggleTopStrip: (ActiveTopStrip) -> Unit = { strip ->
         zoomExpanded = false
         activeSheet = ActiveSheet.NONE
         dollySheetOpen = false
+        featureMenuOpen = false
+        activeProDial = ProDialTarget.NONE
         activeTopStrip = if (activeTopStrip == strip) ActiveTopStrip.NONE else strip
     }
     val toggleStudioSettings: () -> Unit = {
         activeTopStrip = ActiveTopStrip.NONE
         zoomExpanded = false
         dollySheetOpen = false
+        featureMenuOpen = false
+        activeProDial = ProDialTarget.NONE
         activeSheet = if (activeSheet == ActiveSheet.STUDIO_SETTINGS) ActiveSheet.NONE else ActiveSheet.STUDIO_SETTINGS
     }
     val openDollyMovesSettings: () -> Unit = {
         activeTopStrip = ActiveTopStrip.NONE
         zoomExpanded = false
         activeSheet = ActiveSheet.NONE
+        featureMenuOpen = false
+        activeProDial = ProDialTarget.NONE
         dollySheetOpen = true
     }
     val openFilmShelf: () -> Unit = {
         activeTopStrip = ActiveTopStrip.NONE
         zoomExpanded = false
         dollySheetOpen = false
+        featureMenuOpen = false
+        activeProDial = ProDialTarget.NONE
         activeSheet = ActiveSheet.FILM_SHELF
     }
     val handleShutterOrRecord: () -> Unit = {
         activeTopStrip = ActiveTopStrip.NONE
         zoomExpanded = false
-        if (settings.captureMode == CaptureMode.VIDEO) viewModel.toggleRecording() else viewModel.captureStillPhoto()
+        featureMenuOpen = false
+        activeProDial = ProDialTarget.NONE
+        if (settings.captureMode == CaptureMode.VIDEO) {
+            viewModel.toggleRecording()
+        } else {
+            viewModel.triggerPhotoShutterWithTimer()
+        }
     }
 
     BoxWithConstraints(
@@ -397,8 +427,15 @@ fun CameraScreen(viewModel: MainViewModel) {
                         waveform = waveform,
                         audioLevels = audioLevels,
                         isDollyRunning = dollyRunning || sequenceTransport == SequenceTransport.RUNNING,
+                        activeCameraFeature = activeCameraFeature,
+                        featureMenuOpen = featureMenuOpen,
+                        selfTimerDurationS = selfTimerDurationS,
+                        selfTimerCountdownS = selfTimerCountdownS,
+                        focusA = focusA,
+                        focusB = focusB,
                         activeTopStrip = activeTopStrip,
                         zoomExpanded = zoomExpanded,
+                        activeProDial = activeProDial,
                         activeSheet = activeSheet,
                         feedbackOpen = feedbackDraft != null,
                         uiMessage = uiMessage,
@@ -412,6 +449,8 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onDismissOverlays = {
                             activeTopStrip = ActiveTopStrip.NONE
                             zoomExpanded = false
+                            featureMenuOpen = false
+                            activeProDial = ProDialTarget.NONE
                         },
                         onCloseTopStrip = { activeTopStrip = ActiveTopStrip.NONE },
                         onDismissBannerUi = { viewModel.uiMessage.value = null },
@@ -419,8 +458,25 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onRetryStream = { viewModel.retryCameraStream() },
                         onReportIssue = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
                         onOpenSettings = toggleStudioSettings,
+                        onToggleFeatureMenu = {
+                            activeTopStrip = ActiveTopStrip.NONE
+                            zoomExpanded = false
+                            activeProDial = ProDialTarget.NONE
+                            featureMenuOpen = !featureMenuOpen
+                        },
+                        onSelectFeature = { feature ->
+                            featureMenuOpen = false
+                            viewModel.setActiveCameraFeature(feature)
+                        },
                         onToggleDolly = { viewModel.toggleDollyMove() },
                         onOpenDollySettings = openDollyMovesSettings,
+                        onSelectProDial = { activeProDial = it },
+                        onSetIso = { iso, commit -> viewModel.setIsoFromDial(iso, commit) },
+                        onSetShutter = { ns, commit -> viewModel.setShutterFromDial(ns, commit) },
+                        onSetAperture = { ap, commit -> viewModel.setApertureFromDial(ap, commit) },
+                        onSetFocusDiopters = { d, commit -> viewModel.setManualFocusDiopters(d, commit) },
+                        onFixedApertureInfo = fixedApertureNotice,
+                        onFeatureMenuBounds = { coachTargetBounds[CoachMarkTarget.FEATURE_MENU_BTN] = it },
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -466,6 +522,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onExpandVernier = { zoomExpanded = it; zoomDragging = it },
                         onShutterOrRecord = handleShutterOrRecord,
                         onModeSelect = selectCaptureMode,
+                        onTogglePro = toggleProMode,
                         onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
                     )
                 }
@@ -488,8 +545,15 @@ fun CameraScreen(viewModel: MainViewModel) {
                     waveform = waveform,
                     audioLevels = audioLevels,
                     isDollyRunning = dollyRunning || sequenceTransport == SequenceTransport.RUNNING,
+                    activeCameraFeature = activeCameraFeature,
+                    featureMenuOpen = featureMenuOpen,
+                    selfTimerDurationS = selfTimerDurationS,
+                    selfTimerCountdownS = selfTimerCountdownS,
+                    focusA = focusA,
+                    focusB = focusB,
                     activeTopStrip = activeTopStrip,
                     zoomExpanded = zoomExpanded,
+                    activeProDial = activeProDial,
                     activeSheet = activeSheet,
                     feedbackOpen = feedbackDraft != null,
                     uiMessage = uiMessage,
@@ -503,6 +567,8 @@ fun CameraScreen(viewModel: MainViewModel) {
                     onDismissOverlays = {
                         activeTopStrip = ActiveTopStrip.NONE
                         zoomExpanded = false
+                        featureMenuOpen = false
+                        activeProDial = ProDialTarget.NONE
                     },
                     onCloseTopStrip = { activeTopStrip = ActiveTopStrip.NONE },
                     onDismissBannerUi = { viewModel.uiMessage.value = null },
@@ -510,8 +576,25 @@ fun CameraScreen(viewModel: MainViewModel) {
                     onRetryStream = { viewModel.retryCameraStream() },
                     onReportIssue = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
                     onOpenSettings = toggleStudioSettings,
+                    onToggleFeatureMenu = {
+                        activeTopStrip = ActiveTopStrip.NONE
+                        zoomExpanded = false
+                        activeProDial = ProDialTarget.NONE
+                        featureMenuOpen = !featureMenuOpen
+                    },
+                    onSelectFeature = { feature ->
+                        featureMenuOpen = false
+                        viewModel.setActiveCameraFeature(feature)
+                    },
                     onToggleDolly = { viewModel.toggleDollyMove() },
                     onOpenDollySettings = openDollyMovesSettings,
+                    onSelectProDial = { activeProDial = it },
+                    onSetIso = { iso, commit -> viewModel.setIsoFromDial(iso, commit) },
+                    onSetShutter = { ns, commit -> viewModel.setShutterFromDial(ns, commit) },
+                    onSetAperture = { ap, commit -> viewModel.setApertureFromDial(ap, commit) },
+                    onSetFocusDiopters = { d, commit -> viewModel.setManualFocusDiopters(d, commit) },
+                    onFixedApertureInfo = fixedApertureNotice,
+                    onFeatureMenuBounds = { coachTargetBounds[CoachMarkTarget.FEATURE_MENU_BTN] = it },
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -544,6 +627,9 @@ fun CameraScreen(viewModel: MainViewModel) {
                         isRecording = isRecording,
                         isCapturingPhoto = isCapturingPhoto,
                         settings = settings,
+                        activeSensor = activeSensor,
+                        liveExposure = liveExposure,
+                        activeProDial = activeProDial,
                         activeStock = activeStock,
                         stackedThumbs = stackedThumbs,
                         zoomTopology = zoomTopology,
@@ -555,6 +641,16 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onSelectStillFormat = { viewModel.setStillFormat(it) },
                         onSelectVideoMode = { viewModel.setOutputMode(it) },
                         onToggleCameraFacing = { viewModel.toggleCameraFacing() },
+                        onToggleCaptureMode = {
+                            selectCaptureMode(if (isCine) CaptureMode.PHOTO else CaptureMode.VIDEO)
+                        },
+                        onTogglePro = toggleProMode,
+                        onSelectProDial = { activeProDial = it },
+                        onSetIso = { iso, commit -> viewModel.setIsoFromDial(iso, commit) },
+                        onSetShutter = { ns, commit -> viewModel.setShutterFromDial(ns, commit) },
+                        onSetAperture = { ap, commit -> viewModel.setApertureFromDial(ap, commit) },
+                        onSetFocusDiopters = { d, commit -> viewModel.setManualFocusDiopters(d, commit) },
+                        onFixedApertureInfo = fixedApertureNotice,
                         onOpenFilmShelf = openFilmShelf,
                         onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
                         onZoomCommit = { viewModel.setZoomFromSlider(it, commitSensor = true) },
@@ -565,14 +661,8 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
                         onFilmBounds = { coachTargetBounds[CoachMarkTarget.FILM_CANISTER] = it },
                         onModeRowBounds = { coachTargetBounds[CoachMarkTarget.MODE_ROW] = it },
-                        onCaptureModeBounds = {
-                            modePillBounds = it
-                            updateZoomShutterBounds()
-                        },
-                        onShutterBounds = {
-                            shutterBounds = it
-                            updateZoomShutterBounds()
-                        },
+                        onCaptureModeBounds = { coachTargetBounds[CoachMarkTarget.PRO_MODE_PILL] = it },
+                        onShutterBounds = { coachTargetBounds[CoachMarkTarget.SHUTTER] = it },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .onSizeChanged { size ->
@@ -1279,8 +1369,15 @@ private fun K1000ViewfinderStage(
     waveform: com.lumilith.domain.WaveformData?,
     audioLevels: FloatArray,
     isDollyRunning: Boolean,
+    activeCameraFeature: CameraToolFeature,
+    featureMenuOpen: Boolean,
+    selfTimerDurationS: Int,
+    selfTimerCountdownS: Int,
+    focusA: Float?,
+    focusB: Float?,
     activeTopStrip: ActiveTopStrip,
     zoomExpanded: Boolean,
+    activeProDial: ProDialTarget,
     activeSheet: ActiveSheet,
     feedbackOpen: Boolean,
     uiMessage: String?,
@@ -1298,8 +1395,17 @@ private fun K1000ViewfinderStage(
     onRetryStream: () -> Unit,
     onReportIssue: (String?, com.lumilith.camera.diagnostics.CrashRecord?) -> Unit,
     onOpenSettings: () -> Unit,
+    onToggleFeatureMenu: () -> Unit,
+    onSelectFeature: (CameraToolFeature) -> Unit,
     onToggleDolly: () -> Unit,
     onOpenDollySettings: () -> Unit,
+    onSelectProDial: (ProDialTarget) -> Unit,
+    onSetIso: (Int?, Boolean) -> Unit,
+    onSetShutter: (Long?, Boolean) -> Unit,
+    onSetAperture: (Float?, Boolean) -> Unit,
+    onSetFocusDiopters: (Float?, Boolean) -> Unit,
+    onFixedApertureInfo: () -> Unit,
+    onFeatureMenuBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val previewRotDeg by viewModel.previewRotationDeg.collectAsState()
@@ -1429,9 +1535,28 @@ private fun K1000ViewfinderStage(
             }
         }
 
-        // Dismiss top strips / vernier zoom on outside tap inside viewfinder
+        // Translucent large countdown numeral while Self-Timer ticks down
+        if (selfTimerCountdownS > 0 && showChromeOverlays) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topOverlayOffset, bottom = bottomOverlayOffset),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = selfTimerCountdownS.toString(),
+                    color = K1000EngravedWhite.copy(alpha = 0.90f),
+                    fontSize = 112.sp,
+                    fontFamily = BarlowCondensed,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-2).sp,
+                )
+            }
+        }
+
+        // Dismiss top strips / feature context menu / pro dial / vernier zoom on outside tap inside viewfinder
         if (activeSheet == ActiveSheet.NONE && !feedbackOpen &&
-            (activeTopStrip != ActiveTopStrip.NONE || zoomExpanded)
+            (activeTopStrip != ActiveTopStrip.NONE || zoomExpanded || featureMenuOpen || activeProDial != ProDialTarget.NONE)
         ) {
             Box(
                 modifier = Modifier
@@ -1592,17 +1717,6 @@ private fun K1000ViewfinderStage(
                         .padding(top = topOverlayOffset),
                 )
 
-                if (isCine) {
-                    DollyActionControl(
-                        isRunning = isDollyRunning,
-                        onToggle = onToggleDolly,
-                        onOpenSettings = onOpenDollySettings,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 10.dp, bottom = bottomOverlayOffset + 48.dp),
-                    )
-                }
-
                 // Telemetry strip stays horizontal in true landscape (effectiveDeg = 0),
                 // and stretches cleanly along the physical bottom edge when portrait-locked & tilted sideways.
                 val effectiveTelemetryDeg = if (isLandscape) 0 else deviceOrientationDeg
@@ -1639,6 +1753,63 @@ private fun K1000ViewfinderStage(
                             },
                         ),
                 )
+
+                // Landscape Pro manual controls strip positioned above the telemetry strip
+                if (isLandscape && settings.proModeEnabled && activeSheet == ActiveSheet.NONE && !isRecording) {
+                    K1000ProManualStrip(
+                        settings = settings,
+                        activeSensor = activeSensor,
+                        liveExposure = liveExposure,
+                        activeDial = activeProDial,
+                        onSelectDial = onSelectProDial,
+                        onSetIso = onSetIso,
+                        onSetShutter = onSetShutter,
+                        onSetAperture = onSetAperture,
+                        onSetFocusDiopters = onSetFocusDiopters,
+                        onFixedApertureInfo = onFixedApertureInfo,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = 16.dp, end = 64.dp, bottom = 44.dp),
+                    )
+                }
+
+                // Unified Camera Features context menu + vertical floating control rail
+                // anchored on the right edge directly above the front-camera toggle.
+                if (activeSheet == ActiveSheet.NONE && (!isRecording || isDollyRunning)) {
+                    CameraFeatureMenuAndRail(
+                        activeFeature = activeCameraFeature,
+                        menuOpen = featureMenuOpen,
+                        isCine = isCine,
+                        isDollyRunning = isDollyRunning,
+                        doubleExposure = doubleExposure,
+                        focusA = focusA,
+                        focusB = focusB,
+                        selfTimerDurationS = selfTimerDurationS,
+                        selfTimerCountdownS = selfTimerCountdownS,
+                        onToggleMenu = onToggleFeatureMenu,
+                        onSelectFeature = onSelectFeature,
+                        onToggleDolly = onToggleDolly,
+                        onOpenDollySettings = onOpenDollySettings,
+                        onToggleDoubleExposure = { viewModel.toggleDoubleExposure() },
+                        onSetDoubleExposureBlend = { viewModel.setDoubleExposureBlend(it) },
+                        onResetDoubleExposure = { viewModel.cancelDoubleExposure(disableMode = false) },
+                        onMarkFocusA = { viewModel.markFocusA() },
+                        onMarkFocusB = { viewModel.markFocusB() },
+                        onRunFocusPull = { viewModel.runFocusPull(2500L) },
+                        onSetSelfTimer = { viewModel.setSelfTimerDuration(it) },
+                        onTriggerBounds = onFeatureMenuBounds,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(
+                                end = when {
+                                    isLandscape -> 12.dp
+                                    settledTelemetryDeg == 90 -> 42.dp
+                                    else -> 16.dp
+                                },
+                                bottom = if (isLandscape) 12.dp else bottomOverlayOffset + 12.dp,
+                            ),
+                    )
+                }
             }
         }
     }
@@ -1657,6 +1828,9 @@ private fun K1000PortraitThumbDeck(
     isRecording: Boolean,
     isCapturingPhoto: Boolean,
     settings: CaptureSettings,
+    activeSensor: SensorInfo?,
+    liveExposure: com.lumilith.domain.LiveExposureReadout,
+    activeProDial: ProDialTarget,
     activeStock: com.lumilith.domain.FilmStock?,
     stackedThumbs: List<Bitmap?>,
     zoomTopology: com.lumilith.camera.OpticalZoomMapper.ZoomTopology,
@@ -1668,6 +1842,14 @@ private fun K1000PortraitThumbDeck(
     onSelectStillFormat: (StillCaptureFormat) -> Unit,
     onSelectVideoMode: (OutputMode) -> Unit,
     onToggleCameraFacing: () -> Unit,
+    onToggleCaptureMode: () -> Unit,
+    onTogglePro: () -> Unit,
+    onSelectProDial: (ProDialTarget) -> Unit,
+    onSetIso: (Int?, Boolean) -> Unit,
+    onSetShutter: (Long?, Boolean) -> Unit,
+    onSetAperture: (Float?, Boolean) -> Unit,
+    onSetFocusDiopters: (Float?, Boolean) -> Unit,
+    onFixedApertureInfo: () -> Unit,
     onOpenFilmShelf: () -> Unit,
     onZoomDrag: (Float) -> Unit,
     onZoomCommit: (Float) -> Unit,
@@ -1698,11 +1880,32 @@ private fun K1000PortraitThumbDeck(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 14.dp),
+                .padding(start = 16.dp, end = 16.dp, top = if (settings.proModeEnabled) 10.dp else 20.dp, bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (settings.proModeEnabled) 12.dp else 14.dp),
         ) {
-            // Row 1: Left-aligned Format Picker (JPG/RAW/R+J or MP4/DNG) | Centered Zoom Selector | Right-aligned Camera Switch
+            // Pro manual controls strip placed between the zoom toggles and the telemetry strip
+            AnimatedVisibility(
+                visible = settings.proModeEnabled,
+                enter = fadeIn(tween(140)) + expandVertically(expandFrom = Alignment.Bottom),
+                exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+            ) {
+                K1000ProManualStrip(
+                    settings = settings,
+                    activeSensor = activeSensor,
+                    liveExposure = liveExposure,
+                    activeDial = activeProDial,
+                    onSelectDial = onSelectProDial,
+                    onSetIso = onSetIso,
+                    onSetShutter = onSetShutter,
+                    onSetAperture = onSetAperture,
+                    onSetFocusDiopters = onSetFocusDiopters,
+                    onFixedApertureInfo = onFixedApertureInfo,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+
+            // Row 1: Left-aligned Format Picker (JPG/RAW/R+J or MP4/DNG) | Centered Zoom Selector | Right-aligned Camera Switch (or P/V toggle in Pro mode)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1736,7 +1939,14 @@ private fun K1000PortraitThumbDeck(
                     modifier = Modifier.align(Alignment.Center),
                 )
 
-                if (canSwitchCamera) {
+                if (settings.proModeEnabled) {
+                    K1000ProQuickModeButton(
+                        isCine = isCine,
+                        enabled = !isRecording,
+                        onToggleCaptureMode = onToggleCaptureMode,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                } else if (canSwitchCamera) {
                     K1000CameraFacingButton(
                         isFrontFacing = isFrontFacing,
                         enabled = !isRecording,
@@ -1746,11 +1956,13 @@ private fun K1000PortraitThumbDeck(
                 }
             }
 
-            // Row 2: Centered PHOTO / VIDEO Mode Pill (consistent height with zoom selector)
+            // Row 2: Centered PHOTO / VIDEO / PRO Mode Pill (consistent height with zoom selector)
             K1000CaptureModePill(
                 captureMode = captureMode,
                 isRecording = isRecording,
                 onSelect = onModeSelect,
+                proModeEnabled = settings.proModeEnabled,
+                onTogglePro = onTogglePro,
                 modifier = Modifier.onGloballyPositioned { coords ->
                     onCaptureModeBounds(coords.boundsInRoot())
                 },
@@ -1831,6 +2043,7 @@ private fun K1000LandscapeThumbGrip(
     onExpandVernier: (Boolean) -> Unit,
     onShutterOrRecord: () -> Unit,
     onModeSelect: (CaptureMode) -> Unit,
+    onTogglePro: () -> Unit,
     onOpenGallery: () -> Unit,
 ) {
     BoxWithConstraints(
@@ -1887,6 +2100,8 @@ private fun K1000LandscapeThumbGrip(
                 isRecording = isRecording,
                 onSelect = onModeSelect,
                 compact = true,
+                proModeEnabled = settings.proModeEnabled,
+                onTogglePro = onTogglePro,
             )
 
             K1000StackedGalleryButton(
@@ -2323,74 +2538,428 @@ private fun AfLockBadge(
 }
 
 @Composable
-private fun DollyActionControl(
-    isRunning: Boolean,
-    onToggle: () -> Unit,
-    onOpenSettings: () -> Unit,
+private fun CameraFeatureMenuAndRail(
+    activeFeature: CameraToolFeature,
+    menuOpen: Boolean,
+    isCine: Boolean,
+    isDollyRunning: Boolean,
+    doubleExposure: com.lumilith.camera.DoubleExposureState,
+    focusA: Float?,
+    focusB: Float?,
+    selfTimerDurationS: Int,
+    selfTimerCountdownS: Int,
+    onToggleMenu: () -> Unit,
+    onSelectFeature: (CameraToolFeature) -> Unit,
+    onToggleDolly: () -> Unit,
+    onOpenDollySettings: () -> Unit,
+    onToggleDoubleExposure: () -> Unit,
+    onSetDoubleExposureBlend: (DoubleExposureBlend) -> Unit,
+    onResetDoubleExposure: () -> Unit,
+    onMarkFocusA: () -> Unit,
+    onMarkFocusB: () -> Unit,
+    onRunFocusPull: () -> Unit,
+    onSetSelfTimer: (Int) -> Unit,
+    onTriggerBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    Row(
-        modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(ScrimDock)
-            .border(
-                width = 1.dp,
-                color = if (isRunning) K1000SafelightRed else K1000Outline,
-                shape = RoundedCornerShape(999.dp),
-            )
-            .padding(horizontal = 4.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    val hasActiveState = activeFeature != CameraToolFeature.NONE ||
+        isDollyRunning ||
+        doubleExposure.enabled ||
+        selfTimerDurationS > 0 ||
+        selfTimerCountdownS > 0
+
+    val effectiveRailFeature = if (activeFeature == CameraToolFeature.NONE && isDollyRunning) {
+        CameraToolFeature.DOLLY_ZOOM
+    } else {
+        activeFeature
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
+        // Vertical floating control rail for the currently selected feature
+        AnimatedVisibility(
+            visible = !menuOpen && effectiveRailFeature != CameraToolFeature.NONE,
+            enter = fadeIn(tween(130)) + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+        ) {
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(K1000Obsidian.copy(alpha = 0.84f))
+                    .border(1.dp, K1000Outline, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                when (effectiveRailFeature) {
+                    CameraToolFeature.DOLLY_ZOOM -> {
+                        RailChipButton(
+                            label = if (isDollyRunning) "STOP" else "GO",
+                            active = isDollyRunning,
+                            activeBg = if (isDollyRunning) K1000SafelightRed else K1000WarmAmber,
+                            activeFg = if (isDollyRunning) Color.White else K1000OnWarmAmber,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleDolly()
+                            },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1B1D22))
+                                .border(1.dp, K1000Outline, CircleShape)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenDollySettings()
+                                }
+                                .semantics { contentDescription = "Dolly zoom settings" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = LumilithIcons.Settings,
+                                contentDescription = null,
+                                tint = K1000EngravedWhite,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    CameraToolFeature.DOUBLE_EXPOSURE -> {
+                        if (isCine) {
+                            Text(
+                                text = "PHOTO",
+                                color = K1000MutedInk,
+                                fontSize = 8.5.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        RailChipButton(
+                            label = when {
+                                !doubleExposure.enabled -> "2X OFF"
+                                doubleExposure.frame1Preview != null -> "2X F2"
+                                else -> "2X F1"
+                            },
+                            active = doubleExposure.enabled,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleDoubleExposure()
+                            },
+                        )
+                        if (doubleExposure.enabled) {
+                            DoubleExposureBlend.entries.forEach { mode ->
+                                val selected = doubleExposure.blendMode == mode
+                                RailChipButton(
+                                    label = mode.label,
+                                    active = selected,
+                                    activeBg = Color(0xFF2D281D),
+                                    activeFg = K1000GoldenYellow,
+                                    borderColor = if (selected) K1000GoldenYellow else Color.Transparent,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetDoubleExposureBlend(mode)
+                                    },
+                                )
+                            }
+                            if (doubleExposure.frame1Preview != null) {
+                                RailChipButton(
+                                    label = "RESET",
+                                    active = true,
+                                    activeBg = Color(0xFF3A1D1D),
+                                    activeFg = Color(0xFFFF8F8F),
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onResetDoubleExposure()
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    CameraToolFeature.FOCUS_PULL -> {
+                        RailChipButton(
+                            label = "SET A",
+                            active = focusA != null,
+                            activeBg = Color(0xFF2D281D),
+                            activeFg = K1000GoldenYellow,
+                            borderColor = if (focusA != null) K1000GoldenYellow else K1000Outline,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onMarkFocusA()
+                            },
+                        )
+                        RailChipButton(
+                            label = "SET B",
+                            active = focusB != null,
+                            activeBg = Color(0xFF2D281D),
+                            activeFg = K1000GoldenYellow,
+                            borderColor = if (focusB != null) K1000GoldenYellow else K1000Outline,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onMarkFocusB()
+                            },
+                        )
+                        val canPull = focusA != null && focusB != null
+                        RailChipButton(
+                            label = "PULL",
+                            active = canPull,
+                            activeBg = if (canPull) K1000WarmAmber else Color(0xFF181A1F),
+                            activeFg = if (canPull) K1000OnWarmAmber else K1000MutedInk.copy(alpha = 0.55f),
+                            enabled = canPull,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onRunFocusPull()
+                            },
+                        )
+                    }
+
+                    CameraToolFeature.SELF_TIMER -> {
+                        listOf(0 to "OFF", 3 to "3S", 10 to "10S").forEach { (secs, label) ->
+                            val selected = selfTimerDurationS == secs
+                            RailChipButton(
+                                label = label,
+                                active = selected,
+                                activeBg = if (selected && secs > 0) K1000WarmAmber else if (selected) Color(0xFF262930) else Color.Transparent,
+                                activeFg = if (selected && secs > 0) K1000OnWarmAmber else K1000EngravedWhite,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSetSelfTimer(secs)
+                                },
+                            )
+                        }
+                    }
+
+                    CameraToolFeature.NONE -> Unit
+                }
+            }
+        }
+
+        // Context Menu Popover opening upward above the trigger button
+        AnimatedVisibility(
+            visible = menuOpen,
+            enter = fadeIn(tween(130)) + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(176.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(K1000Obsidian.copy(alpha = 0.92f))
+                    .border(1.dp, K1000Outline, RoundedCornerShape(14.dp))
+                    .padding(vertical = 6.dp),
+            ) {
+                Text(
+                    text = "TOOLS",
+                    color = K1000MutedInk,
+                    fontSize = 9.5.sp,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+                FeatureMenuRow(
+                    icon = LumilithIcons.DollyZoom,
+                    label = "Dolly Zoom",
+                    selected = activeFeature == CameraToolFeature.DOLLY_ZOOM,
+                    badge = if (isDollyRunning) "LIVE" else null,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectFeature(CameraToolFeature.DOLLY_ZOOM)
+                    },
+                )
+                FeatureMenuRow(
+                    icon = LumilithIcons.Layers,
+                    label = "Double Exposure",
+                    selected = activeFeature == CameraToolFeature.DOUBLE_EXPOSURE,
+                    badge = if (doubleExposure.enabled) "2X" else null,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectFeature(CameraToolFeature.DOUBLE_EXPOSURE)
+                    },
+                )
+                FeatureMenuRow(
+                    icon = LumilithIcons.FocusTarget,
+                    label = "A/B Focus Pull",
+                    selected = activeFeature == CameraToolFeature.FOCUS_PULL,
+                    badge = if (focusA != null && focusB != null) "A·B" else null,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectFeature(CameraToolFeature.FOCUS_PULL)
+                    },
+                )
+                FeatureMenuRow(
+                    icon = LumilithIcons.Timer,
+                    label = "Self-Timer",
+                    selected = activeFeature == CameraToolFeature.SELF_TIMER,
+                    badge = if (selfTimerDurationS > 0) "${selfTimerDurationS}S" else null,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectFeature(CameraToolFeature.SELF_TIMER)
+                    },
+                )
+                if (activeFeature != CameraToolFeature.NONE) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .height(1.dp)
+                            .background(K1000Outline.copy(alpha = 0.7f)),
+                    )
+                    FeatureMenuRow(
+                        icon = LumilithIcons.Close,
+                        label = "Close Rail",
+                        selected = false,
+                        badge = null,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectFeature(activeFeature)
+                        },
+                    )
+                }
+            }
+        }
+
+        // Circular obsidian Feature Menu trigger button aligned directly above the camera-switch button
+        Box(
             modifier = Modifier
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(999.dp))
-                .background(if (isRunning) K1000SafelightRed else K1000WarmAmber)
+                .size(38.dp)
+                .onGloballyPositioned { coords -> onTriggerBounds(coords.boundsInRoot()) }
+                .clip(CircleShape)
+                .background(K1000Obsidian.copy(alpha = 0.84f))
+                .border(
+                    width = 1.dp,
+                    color = when {
+                        menuOpen || hasActiveState -> K1000GoldenYellow
+                        else -> K1000Outline
+                    },
+                    shape = CircleShape,
+                )
                 .clickable(role = Role.Button) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggle()
+                    onToggleMenu()
                 }
-                .padding(horizontal = 12.dp)
                 .semantics {
-                    contentDescription = if (isRunning) "Stop active Dolly move" else "Start active Dolly move"
+                    contentDescription = if (menuOpen) "Close camera features menu" else "Open camera features menu"
                 },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            contentAlignment = Alignment.Center,
         ) {
+            Icon(
+                imageVector = when {
+                    menuOpen -> LumilithIcons.Close
+                    activeFeature == CameraToolFeature.DOLLY_ZOOM -> LumilithIcons.DollyZoom
+                    activeFeature == CameraToolFeature.DOUBLE_EXPOSURE -> LumilithIcons.Layers
+                    activeFeature == CameraToolFeature.FOCUS_PULL -> LumilithIcons.FocusTarget
+                    activeFeature == CameraToolFeature.SELF_TIMER -> LumilithIcons.Timer
+                    else -> LumilithIcons.Sliders
+                },
+                contentDescription = null,
+                tint = if (menuOpen || hasActiveState) K1000GoldenYellow else K1000EngravedWhite,
+                modifier = Modifier.size(18.dp),
+            )
+            if (!menuOpen && hasActiveState) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (isDollyRunning || selfTimerCountdownS > 0) K1000SafelightRed else K1000GoldenYellow),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeatureMenuRow(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    badge: String?,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (selected) Color(0xFF2B261A) else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) K1000GoldenYellow else K1000EngravedWhite,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = label,
+            color = if (selected) K1000GoldenYellow else K1000EngravedWhite,
+            fontSize = 11.5.sp,
+            fontFamily = BarlowCondensed,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            letterSpacing = 0.4.sp,
+            modifier = Modifier.weight(1f),
+        )
+        if (!badge.isNullOrBlank()) {
+            Text(
+                text = badge,
+                color = K1000GoldenYellow,
+                fontSize = 9.sp,
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.Bold,
+            )
+        } else if (selected) {
             Box(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(if (isRunning) Color.White else K1000OnWarmAmber),
-            )
-            MonoText(
-                text = if (isRunning) "STOP" else "DOLLY",
-                color = if (isRunning) Color.White else K1000OnWarmAmber,
-                size = 10,
-                weight = FontWeight.Bold,
+                    .background(K1000GoldenYellow),
             )
         }
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button) {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOpenSettings()
-                }
-                .semantics { contentDescription = "Open Dolly moves settings" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = LumilithIcons.Settings,
-                contentDescription = null,
-                tint = K1000EngravedWhite,
-                modifier = Modifier.size(16.dp),
+    }
+}
+
+@Composable
+private fun RailChipButton(
+    label: String,
+    active: Boolean,
+    activeBg: Color = K1000WarmAmber,
+    activeFg: Color = K1000OnWarmAmber,
+    borderColor: Color = Color.Transparent,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) activeBg else Color(0xFF17191E))
+            .border(
+                width = if (borderColor != Color.Transparent) 1.dp else 0.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(10.dp),
             )
-        }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (active) activeFg else Color(0xFFB8BDC7),
+            fontSize = 9.5.sp,
+            fontFamily = JetBrainsMono,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.4.sp,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Lumilith Project Website & Docs
-    url: https://sunjoy88.github.io/lumilith/
+    url: https://sunjoy88.github.io/halide-dev/
     about: Features, architecture overview, and guides
   - name: Latest Lumilith APK Releases
-    url: https://github.com/sunjoy88/lumilith/releases/latest
+    url: https://github.com/sunjoy88/halide-dev/releases/latest
     about: Download prebuilt Lumilith APKs and check release notes

@@ -1187,6 +1187,37 @@ private fun StackedFrameCard(
  * Bottom-Centered Photo / Video Mode Toggle Pill (`recessed-glass`, rounded-full):
  * PHOTO highlights in Warm Amber (`#F5A623`); VIDEO highlights in Safelight Red (`#D9381E`).
  */
+enum class ProDialTarget {
+    NONE,
+    ISO,
+    APERTURE,
+    SHUTTER,
+    FOCUS,
+}
+
+private val STANDARD_ISO_STOPS = listOf(
+    50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640,
+    800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 12800,
+)
+
+private val STANDARD_SHUTTER_STOPS_NS: List<Pair<Long, String>> = listOf(
+    125_000L to "1/8000",
+    250_000L to "1/4000",
+    500_000L to "1/2000",
+    1_000_000L to "1/1000",
+    2_000_000L to "1/500",
+    4_000_000L to "1/250",
+    8_000_000L to "1/125",
+    16_666_667L to "1/60",
+    33_333_333L to "1/30",
+    66_666_667L to "1/15",
+    125_000_000L to "1/8",
+    250_000_000L to "1/4",
+    500_000_000L to "1/2",
+    1_000_000_000L to "1s",
+    2_000_000_000L to "2s",
+)
+
 @Composable
 fun K1000CaptureModePill(
     captureMode: CaptureMode,
@@ -1194,18 +1225,21 @@ fun K1000CaptureModePill(
     onSelect: (CaptureMode) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    proModeEnabled: Boolean = false,
+    onTogglePro: (() -> Unit)? = null,
 ) {
     val isVideo = captureMode == CaptureMode.VIDEO
+    val haptics = LocalHapticFeedback.current
     RecessedGaugeWell(
         modifier = modifier.height(if (compact) 34.dp else 38.dp),
         radius = 999.dp,
-        borderColor = Color.Transparent,
+        borderColor = if (proModeEnabled) K1000WarmAmber.copy(alpha = 0.72f) else Color.Transparent,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxHeight()
                 .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -1214,16 +1248,16 @@ fun K1000CaptureModePill(
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (!isVideo) K1000WarmAmber else Color.Transparent)
                     .clickable(enabled = !isRecording, role = Role.Tab) { onSelect(CaptureMode.PHOTO) }
-                    .padding(horizontal = if (compact) 8.dp else 14.dp),
+                    .padding(horizontal = if (compact) 6.dp else 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "PHOTO",
+                    text = if (compact) "P" else "PHOTO",
                     color = if (!isVideo) K1000OnWarmAmber else K1000MutedInk,
                     fontSize = if (compact) 9.sp else 10.sp,
                     fontFamily = JetBrainsMono,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.5.sp,
+                    letterSpacing = 0.4.sp,
                 )
             }
             Box(
@@ -1232,19 +1266,489 @@ fun K1000CaptureModePill(
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (isVideo) K1000SafelightRed else Color.Transparent)
                     .clickable(enabled = !isRecording, role = Role.Tab) { onSelect(CaptureMode.VIDEO) }
-                    .padding(horizontal = if (compact) 8.dp else 14.dp),
+                    .padding(horizontal = if (compact) 6.dp else 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "VIDEO",
+                    text = if (compact) "V" else "VIDEO",
                     color = if (isVideo) Color.White else K1000MutedInk,
                     fontSize = if (compact) 9.sp else 10.sp,
                     fontFamily = JetBrainsMono,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.5.sp,
+                    letterSpacing = 0.4.sp,
                 )
             }
+            if (onTogglePro != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (proModeEnabled) Color(0xFF2D281D) else Color.Transparent)
+                        .border(
+                            width = if (proModeEnabled) 1.dp else 0.dp,
+                            color = if (proModeEnabled) K1000GoldenYellow else Color.Transparent,
+                            shape = RoundedCornerShape(999.dp),
+                        )
+                        .clickable(enabled = !isRecording, role = Role.Button) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTogglePro()
+                        }
+                        .padding(horizontal = if (compact) 7.dp else 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "PRO",
+                        color = if (proModeEnabled) K1000GoldenYellow else K1000MutedInk,
+                        fontSize = if (compact) 9.sp else 10.sp,
+                        fontFamily = JetBrainsMono,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp,
+                    )
+                }
+            }
         }
+    }
+}
+
+/**
+ * Circular Photo/Video quick toggle that replaces the front/rear camera toggle on the right end
+ * of the zoom row while rear-camera-only Pro mode is active.
+ */
+@Composable
+fun K1000ProQuickModeButton(
+    isCine: Boolean,
+    enabled: Boolean,
+    onToggleCaptureMode: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    val accent = if (isCine) K1000SafelightRed else K1000GoldenYellow
+    RecessedGaugeWell(
+        modifier = modifier
+            .size(38.dp)
+            .clickable(enabled = enabled, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggleCaptureMode()
+            }
+            .semantics {
+                contentDescription = if (isCine) {
+                    "Pro Video active. Tap to switch to Pro Photo."
+                } else {
+                    "Pro Photo active. Tap to switch to Pro Video."
+                }
+            },
+        radius = 999.dp,
+        borderColor = accent.copy(alpha = 0.8f),
+    ) {
+        Icon(
+            imageVector = if (isCine) LumilithIcons.CineCamera else LumilithIcons.StillCamera,
+            contentDescription = null,
+            tint = if (enabled) accent else K1000MutedInk.copy(alpha = 0.35f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/**
+ * Rear-camera Pro mode manual controls strip positioned between the zoom toggles and telemetry strip:
+ * compact ISO, F-stop (interactive on variable-aperture lenses, read-only badge on fixed lenses),
+ * Shutter Speed, and AF/MF chips with a tap-to-expand horizontal dial directly above the row.
+ */
+@Composable
+fun K1000ProManualStrip(
+    settings: CaptureSettings,
+    activeSensor: SensorInfo?,
+    liveExposure: LiveExposureReadout,
+    activeDial: ProDialTarget,
+    onSelectDial: (ProDialTarget) -> Unit,
+    onSetIso: (Int?, Boolean) -> Unit,
+    onSetShutter: (Long?, Boolean) -> Unit,
+    onSetAperture: (Float?, Boolean) -> Unit,
+    onSetFocusDiopters: (Float?, Boolean) -> Unit,
+    onFixedApertureInfo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    val isCine = settings.captureMode == CaptureMode.VIDEO
+    val manualOk = activeSensor?.hasManualSensor == true
+    val apertures = activeSensor?.availableApertures.orEmpty()
+    val hasVariableAperture = apertures.size > 1
+    val isAf = settings.focusDiopters < 0f
+    val maxFocusD = (activeSensor?.minFocusDiopters ?: 0f).coerceAtLeast(0f)
+    val canManualFocus = maxFocusD > 0.05f
+
+    val isoDisplay = if (settings.exposure.auto) {
+        if (liveExposure.iso > 0) "A ${liveExposure.iso}" else "AUTO"
+    } else {
+        "${settings.exposure.iso}"
+    }
+    val effectiveShutterNs = when {
+        !settings.exposure.auto -> settings.exposure.effectiveShutterNs(settings.fps)
+        liveExposure.shutterNs > 0L -> liveExposure.shutterNs
+        else -> settings.exposure.effectiveShutterNs(settings.fps)
+    }
+    val shutterDisplay = formatShutterSpeed(effectiveShutterNs).removeSuffix("s")
+    val activeAperture = when {
+        settings.exposure.aperture > 0f -> settings.exposure.aperture
+        activeSensor?.aperture != null && activeSensor.aperture > 0.4f -> activeSensor.aperture
+        else -> 0f
+    }
+    val apertureDisplay = if (activeAperture > 0.4f) {
+        String.format(Locale.US, "f/%.1f", activeAperture)
+    } else {
+        "f/—"
+    }
+    val focusDisplay = if (isAf) {
+        "AF"
+    } else if (settings.focusDiopters <= 0.02f) {
+        "MF ∞"
+    } else {
+        String.format(Locale.US, "MF %.1fD", settings.focusDiopters)
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // Expandable horizontal dial ruler for the active Pro chip
+        androidx.compose.animation.AnimatedVisibility(
+            visible = activeDial != ProDialTarget.NONE,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)) +
+                androidx.compose.animation.expandVertically(expandFrom = Alignment.Bottom),
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)) +
+                androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Bottom),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(K1000Obsidian.copy(alpha = 0.90f))
+                    .border(1.dp, K1000Outline, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                when (activeDial) {
+                    ProDialTarget.ISO -> {
+                        val minIso = activeSensor?.isoMin ?: 50
+                        val maxIso = activeSensor?.isoMax ?: 6400
+                        val isoStops = remember(minIso, maxIso) {
+                            STANDARD_ISO_STOPS.filter { it in minIso..maxIso }
+                                .ifEmpty { listOf(minIso, maxIso).distinct() }
+                        }
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            item {
+                                ProDialStopChip(
+                                    label = "AUTO",
+                                    selected = settings.exposure.auto,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetIso(null, true)
+                                    },
+                                )
+                            }
+                            items(isoStops) { stop ->
+                                val selected = !settings.exposure.auto &&
+                                    kotlin.math.abs(settings.exposure.iso - stop) <= (stop * 0.12f).coerceAtLeast(10f)
+                                ProDialStopChip(
+                                    label = stop.toString(),
+                                    selected = selected,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetIso(stop, true)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    ProDialTarget.APERTURE -> {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            item {
+                                ProDialStopChip(
+                                    label = "AUTO",
+                                    selected = settings.exposure.aperture <= 0f,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetAperture(null, true)
+                                    },
+                                )
+                            }
+                            items(apertures) { stop ->
+                                val selected = settings.exposure.aperture > 0f &&
+                                    kotlin.math.abs(settings.exposure.aperture - stop) < 0.05f
+                                ProDialStopChip(
+                                    label = String.format(Locale.US, "f/%.1f", stop),
+                                    selected = selected,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetAperture(stop, true)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    ProDialTarget.SHUTTER -> {
+                        val minExp = activeSensor?.exposureMinNs ?: 100_000L
+                        val maxExp = if (isCine) {
+                            minOf(activeSensor?.exposureMaxNs ?: 100_000_000L, (1_000_000_000L / settings.fps) - 200_000L)
+                        } else {
+                            minOf(activeSensor?.exposureMaxNs ?: 2_000_000_000L, 2_000_000_000L)
+                        }.coerceAtLeast(minExp)
+                        val shutterStops = remember(minExp, maxExp) {
+                            STANDARD_SHUTTER_STOPS_NS.filter { it.first in minExp..maxExp }
+                                .ifEmpty { listOf(minExp to formatShutterSpeed(minExp).removeSuffix("s")) }
+                        }
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            item {
+                                ProDialStopChip(
+                                    label = "AUTO",
+                                    selected = settings.exposure.auto,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetShutter(null, true)
+                                    },
+                                )
+                            }
+                            items(shutterStops) { (ns, label) ->
+                                val selected = !settings.exposure.auto &&
+                                    kotlin.math.abs(effectiveShutterNs - ns) <= (ns * 0.22f)
+                                ProDialStopChip(
+                                    label = label,
+                                    selected = selected,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetShutter(ns, true)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    ProDialTarget.FOCUS -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ProDialStopChip(
+                                label = "AF",
+                                selected = isAf,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSetFocusDiopters(null, true)
+                                },
+                            )
+                            Text(
+                                text = "∞",
+                                color = K1000MutedInk,
+                                fontSize = 12.sp,
+                                fontFamily = JetBrainsMono,
+                            )
+                            androidx.compose.material3.Slider(
+                                value = settings.focusDiopters.coerceIn(0f, maxFocusD.coerceAtLeast(0.5f)),
+                                onValueChange = { d -> onSetFocusDiopters(d, false) },
+                                onValueChangeFinished = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSetFocusDiopters(settings.focusDiopters.coerceAtLeast(0f), true)
+                                },
+                                valueRange = 0f..maxFocusD.coerceAtLeast(0.5f),
+                                enabled = canManualFocus,
+                                colors = androidx.compose.material3.SliderDefaults.colors(
+                                    thumbColor = K1000GoldenYellow,
+                                    activeTrackColor = K1000WarmAmber,
+                                    inactiveTrackColor = Color(0xFF343842),
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(28.dp),
+                            )
+                            Text(
+                                text = "MAC",
+                                color = K1000MutedInk,
+                                fontSize = 9.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
+                    ProDialTarget.NONE -> Unit
+                }
+            }
+        }
+
+        // Compact Pro parameter chip strip (ISO | f-stop | Shutter | AF/MF)
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(K1000Obsidian.copy(alpha = 0.84f))
+                .border(1.dp, K1000Outline, RoundedCornerShape(999.dp))
+                .padding(horizontal = 5.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ProParamChip(
+                label = "ISO",
+                value = isoDisplay,
+                selected = activeDial == ProDialTarget.ISO,
+                manualActive = !settings.exposure.auto,
+                enabled = manualOk,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectDial(if (activeDial == ProDialTarget.ISO) ProDialTarget.NONE else ProDialTarget.ISO)
+                },
+            )
+            ProParamChip(
+                label = if (hasVariableAperture) "F" else "FIXED",
+                value = apertureDisplay,
+                selected = activeDial == ProDialTarget.APERTURE,
+                manualActive = hasVariableAperture && settings.exposure.aperture > 0f,
+                readOnly = !hasVariableAperture,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (hasVariableAperture) {
+                        onSelectDial(
+                            if (activeDial == ProDialTarget.APERTURE) ProDialTarget.NONE else ProDialTarget.APERTURE,
+                        )
+                    } else {
+                        onFixedApertureInfo()
+                    }
+                },
+            )
+            ProParamChip(
+                label = "S",
+                value = shutterDisplay,
+                selected = activeDial == ProDialTarget.SHUTTER,
+                manualActive = !settings.exposure.auto,
+                enabled = manualOk,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectDial(if (activeDial == ProDialTarget.SHUTTER) ProDialTarget.NONE else ProDialTarget.SHUTTER)
+                },
+            )
+            ProParamChip(
+                label = if (isAf) "AF" else "MF",
+                value = if (isAf) "AUTO" else focusDisplay.removePrefix("MF "),
+                selected = activeDial == ProDialTarget.FOCUS,
+                manualActive = !isAf,
+                enabled = canManualFocus,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (isAf) {
+                        onSetFocusDiopters(0.5f.coerceAtMost(maxFocusD), true)
+                        onSelectDial(ProDialTarget.FOCUS)
+                    } else if (activeDial == ProDialTarget.FOCUS) {
+                        onSetFocusDiopters(null, true)
+                        onSelectDial(ProDialTarget.NONE)
+                    } else {
+                        onSelectDial(ProDialTarget.FOCUS)
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProParamChip(
+    label: String,
+    value: String,
+    selected: Boolean,
+    manualActive: Boolean,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val bg = when {
+        selected -> K1000WarmAmber
+        manualActive -> Color(0xFF2D281D)
+        else -> Color.Transparent
+    }
+    val fg = when {
+        !enabled -> K1000MutedInk.copy(alpha = 0.42f)
+        selected -> K1000OnWarmAmber
+        readOnly -> K1000MutedInk
+        manualActive -> K1000GoldenYellow
+        else -> K1000EngravedWhite
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .border(
+                width = if (manualActive && !selected) 1.dp else 0.dp,
+                color = if (manualActive && !selected) K1000GoldenYellow.copy(alpha = 0.7f) else Color.Transparent,
+                shape = RoundedCornerShape(999.dp),
+            )
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = label,
+            color = fg.copy(alpha = if (selected) 0.85f else 0.68f),
+            fontSize = 8.5.sp,
+            fontFamily = JetBrainsMono,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            text = value,
+            color = fg,
+            fontSize = 9.5.sp,
+            fontFamily = JetBrainsMono,
+            fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun ProDialStopChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) K1000WarmAmber else Color(0xFF191C22))
+            .border(
+                width = 1.dp,
+                color = if (selected) K1000GoldenYellow else Color(0xFF2D3139),
+                shape = RoundedCornerShape(8.dp),
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) K1000OnWarmAmber else K1000EngravedWhite,
+            fontSize = 10.sp,
+            fontFamily = JetBrainsMono,
+            fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

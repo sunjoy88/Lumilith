@@ -129,17 +129,35 @@ class SettingsStore @Inject constructor(
         }.getOrNull()
     }
 
-    fun saveCoachMarksCompleted(completed: Boolean) {
+    fun saveCoachMarksVersion(version: Int) {
         val merged = readRawJson()
-        merged.put("coachMarksCompleted", completed)
+        merged.put("coachMarksVersion", version)
+        merged.put("coachMarksCompleted", version >= COACH_MARKS_CURRENT_VERSION)
         file.writeText(merged.toString(2))
     }
 
-    fun loadCoachMarksCompleted(): Boolean {
-        if (!file.exists()) return false
+    fun loadCoachMarksVersion(): Int {
+        if (!file.exists()) return 0
         return runCatching {
-            JSONObject(file.readText()).optBoolean("coachMarksCompleted", false)
-        }.getOrDefault(false)
+            val o = JSONObject(file.readText())
+            if (o.has("coachMarksVersion")) {
+                o.optInt("coachMarksVersion", 0)
+            } else if (o.optBoolean("coachMarksCompleted", false)) {
+                1
+            } else {
+                0
+            }
+        }.getOrDefault(0)
+    }
+
+    fun saveCoachMarksCompleted(completed: Boolean) {
+        saveCoachMarksVersion(if (completed) COACH_MARKS_CURRENT_VERSION else 0)
+    }
+
+    fun loadCoachMarksCompleted(): Boolean = loadCoachMarksVersion() >= COACH_MARKS_CURRENT_VERSION
+
+    companion object {
+        const val COACH_MARKS_CURRENT_VERSION = 2
     }
 
     fun saveRebrandNoticeSeen(seen: Boolean) {
@@ -194,7 +212,9 @@ class SettingsStore @Inject constructor(
             put("iso", s.exposure.iso)
             put("shutterNs", s.exposure.shutterNs)
             put("shutterAngle", s.exposure.shutterAngle.toDouble())
+            put("aperture", s.exposure.aperture.toDouble())
         })
+        put("proModeEnabled", s.proModeEnabled)
         put("focusDiopters", s.focusDiopters.toDouble())
         put("processing", JSONObject().apply {
             put("noiseReduction", s.processing.noiseReduction)
@@ -257,6 +277,8 @@ class SettingsStore @Inject constructor(
                 shutterNs = exp?.optLong("shutterNs", defaults.exposure.shutterNs) ?: defaults.exposure.shutterNs,
                 shutterAngle = exp?.optDouble("shutterAngle", defaults.exposure.shutterAngle.toDouble())
                     ?.toFloat() ?: defaults.exposure.shutterAngle,
+                aperture = exp?.optDouble("aperture", defaults.exposure.aperture.toDouble())
+                    ?.toFloat() ?: defaults.exposure.aperture,
             ),
             focusDiopters = o.optDouble("focusDiopters", defaults.focusDiopters.toDouble()).toFloat(),
             processing = ProcessingToggles(
@@ -328,6 +350,7 @@ class SettingsStore @Inject constructor(
             } else {
                 defaults.stabilizationMode
             },
+            proModeEnabled = o.optBoolean("proModeEnabled", defaults.proModeEnabled),
             watermark = WatermarkSettings(
                 enabled = wm?.optBoolean("enabled", defaults.watermark.enabled) ?: defaults.watermark.enabled,
                 theme = runCatching { WatermarkTheme.valueOf(wm?.optString("theme").orEmpty()) }

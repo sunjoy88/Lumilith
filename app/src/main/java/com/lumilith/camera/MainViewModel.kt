@@ -97,6 +97,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * Right-edge camera feature menu selection driving the vertical floating control rail.
+ */
+enum class CameraToolFeature(val label: String) {
+    NONE("Off"),
+    DOLLY_ZOOM("Dolly Zoom"),
+    DOUBLE_EXPOSURE("Double Exposure"),
+    FOCUS_PULL("A/B Focus Pull"),
+    SELF_TIMER("Self-Timer"),
+}
+
+/**
  * Ramp/builder params from [com.lumilith.camera.ui.ProMovesPanel], hoisted here so
  * they survive the panel being closed and reopened (was lost `remember` state).
  */
@@ -182,6 +193,10 @@ class MainViewModel @Inject constructor(
     val filmStocks: List<FilmStock> get() = filmRepo.stocks
     val rebrandNoticeSeen = MutableStateFlow(settingsStore.loadRebrandNoticeSeen())
     val doubleExposure = MutableStateFlow(DoubleExposureState())
+    val activeCameraFeature = MutableStateFlow(CameraToolFeature.NONE)
+    val selfTimerDurationS = MutableStateFlow(0)
+    val selfTimerCountdownS = MutableStateFlow(0)
+    private var selfTimerJob: Job? = null
     val coachMarksCompleted = MutableStateFlow(settingsStore.loadCoachMarksCompleted())
     val dollyConfig = MutableStateFlow(settingsStore.loadDollyConfig())
     val dollyRunning = MutableStateFlow(false)
@@ -192,6 +207,80 @@ class MainViewModel @Inject constructor(
         rebrandNoticeSeen.value = true
         viewModelScope.launch(Dispatchers.IO) {
             settingsStore.saveRebrandNoticeSeen(true)
+        }
+    }
+
+    fun setActiveCameraFeature(feature: CameraToolFeature) {
+        val next = if (activeCameraFeature.value == feature) CameraToolFeature.NONE else feature
+        if (next != CameraToolFeature.SELF_TIMER) {
+            cancelSelfTimer()
+        }
+        activeCameraFeature.value = next
+        when (next) {
+            CameraToolFeature.DOUBLE_EXPOSURE -> {
+                if (!doubleExposure.value.enabled) {
+                    doubleExposure.value = doubleExposure.value.copy(enabled = true)
+                    uiMessage.value = "Double Exposure ON — shoot Frame 1"
+                }
+            }
+            CameraToolFeature.FOCUS_PULL -> {
+                if (focusA.value == null && focusB.value == null) {
+                    uiMessage.value = "Focus Pull ready — mark A and B"
+                }
+            }
+            CameraToolFeature.DOLLY_ZOOM -> {
+                if (dollyRunning.value) return
+            }
+            CameraToolFeature.SELF_TIMER -> {
+                if (selfTimerDurationS.value == 0) {
+                    selfTimerDurationS.value = 3
+                }
+            }
+            CameraToolFeature.NONE -> {
+                cancelSelfTimer()
+            }
+        }
+    }
+
+    fun setSelfTimerDuration(seconds: Int) {
+        cancelSelfTimer()
+        val allowed = if (seconds == 3 || seconds == 10) seconds else 0
+        selfTimerDurationS.value = allowed
+    }
+
+    fun cancelSelfTimer() {
+        selfTimerJob?.cancel()
+        selfTimerJob = null
+        selfTimerCountdownS.value = 0
+    }
+
+    fun triggerPhotoShutterWithTimer() {
+        if (selfTimerJob?.isActive == true || selfTimerCountdownS.value > 0) {
+            cancelSelfTimer()
+            uiMessage.value = "Self-timer cancelled"
+            return
+        }
+        val delayS = selfTimerDurationS.value
+        if (delayS <= 0 || isCapturingPhoto.value) {
+            captureStillPhoto()
+            return
+        }
+        if (engine.state.value.phase != EnginePhase.STREAMING) {
+            uiMessage.value = "Camera is initializing — wait for viewfinder"
+            return
+        }
+        selfTimerJob = viewModelScope.launch {
+            try {
+                for (remaining in delayS downTo 1) {
+                    selfTimerCountdownS.value = remaining
+                    delay(1000L)
+                }
+                selfTimerCountdownS.value = 0
+                selfTimerJob = null
+                captureStillPhoto()
+            } finally {
+                selfTimerCountdownS.value = 0
+            }
         }
     }
 
@@ -222,14 +311,14 @@ class MainViewModel @Inject constructor(
     fun completeCoachMarks() {
         coachMarksCompleted.value = true
         viewModelScope.launch(Dispatchers.IO) {
-            settingsStore.saveCoachMarksCompleted(true)
+            settingsStore.saveCoachMarksVersion(SettingsStore.COACH_MARKS_CURRENT_VERSION)
         }
     }
 
     fun replayCoachMarks() {
         coachMarksCompleted.value = false
         viewModelScope.launch(Dispatchers.IO) {
-            settingsStore.saveCoachMarksCompleted(false)
+            settingsStore.saveCoachMarksVersion(0)
         }
     }
 
@@ -476,10 +565,19 @@ class MainViewModel @Inject constructor(
             }
             val saved = withContext(Dispatchers.IO) { settingsStore.load() }
             if (saved != null) {
-                val liveSensorIds = engine.sensors.value.mapTo(HashSet()) { it.id }
+                val liveSensors = engine.sensors.value
+                val liveSensorIds = liveSensors.mapTo(HashSet()) { it.id }
                 val validSensorId = saved.sensorId?.takeIf { it in liveSensorIds }
-                    ?: engine.sensors.value.firstOrNull()?.id
-                engine.applySettings(saved.copy(sensorId = validSensorId, focusDiopters = -1f))
+                    ?: liveSensors.firstOrNull()?.id
+                val startSensor = liveSensors.firstOrNull { it.id == validSensorId }
+                val safePro = saved.proModeEnabled && !startSensor?.facing.equals("FRONT", ignoreCase = true)
+                engine.applySettings(
+                    saved.copy(
+                        sensorId = validSensorId,
+                        focusDiopters = -1f,
+                        proModeEnabled = safePro,
+                    ),
+                )
             }
             if (hasLocalSettings && hasLocalFilmPrefs) {
                 // Keep external backup fresh on upgrade to builds with Preferences sync
@@ -522,6 +620,7 @@ class MainViewModel @Inject constructor(
         isAppForeground = false
         forceRestartRequested = false
         zoomSwitchJob?.cancel()
+        cancelSelfTimer()
         engine.cancelPendingStart()
         if (!permissionsGranted && !engineInitialized) return
         scheduleLifecycleReconcile()
@@ -795,6 +894,10 @@ class MainViewModel @Inject constructor(
     private suspend fun applyAndPersist(new: CaptureSettings) {
         val oldKey = engine.settings.value.filmStockKey
         val oldMode = engine.settings.value.colorPipelineMode
+        val oldCaptureMode = engine.settings.value.captureMode
+        if (oldCaptureMode != new.captureMode) {
+            cancelSelfTimer()
+        }
         engine.applySettings(new)
         pushActiveFilmLook(reloadLut = (oldKey != new.filmStockKey || oldMode != new.colorPipelineMode))
         withContext(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
@@ -846,9 +949,9 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    /** Switches cleanly between the primary rear and front camera sensors. */
+    /** Switches cleanly between the primary rear and front camera sensors (disabled while Pro mode is active). */
     fun toggleCameraFacing() {
-        if (isRecording.value) return
+        if (isRecording.value || engine.settings.value.proModeEnabled) return
         val all = engine.sensors.value
         if (all.isEmpty()) return
         val current = all.firstOrNull { it.id == engine.settings.value.sensorId } ?: all.first()
@@ -861,7 +964,70 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    /** Adjust ISO from the top Rangefinder dial; null switches smoothly to Auto ISO (`A`). */
+    /**
+     * Toggles rear-camera-only Pro mode. Turning Pro ON while on the selfie camera
+     * automatically switches to the primary rear camera. Turning Pro OFF restores
+     * auto exposure and continuous AF cleanly.
+     */
+    fun toggleProMode() {
+        val cur = engine.settings.value
+        if (cur.proModeEnabled) {
+            viewModelScope.launch {
+                applyAndPersist(
+                    cur.copy(
+                        proModeEnabled = false,
+                        exposure = cur.exposure.copy(auto = true, aperture = 0f),
+                        focusDiopters = -1f,
+                    ),
+                )
+            }
+            return
+        }
+        val all = engine.sensors.value
+        val active = all.firstOrNull { it.id == cur.sensorId } ?: all.firstOrNull()
+        val isFront = active?.facing.equals("FRONT", ignoreCase = true)
+        if (isFront && isRecording.value) {
+            uiMessage.value = "Stop recording before switching to Pro rear camera"
+            return
+        }
+        val rearTarget = if (isFront) {
+            val publicRear = all.filter { !it.hidden && it.facing.equals("BACK", ignoreCase = true) }
+            val pool = publicRear.ifEmpty { all.filter { it.facing.equals("BACK", ignoreCase = true) } }
+            pool.firstOrNull { it.supportsRaw } ?: pool.firstOrNull()
+        } else {
+            active
+        }
+        if (isFront && rearTarget == null) {
+            uiMessage.value = "Rear camera unavailable for Pro mode"
+            return
+        }
+        val live = engine.liveExposure.value
+        val seededIso = if (live.iso > 0) live.iso else cur.exposure.iso
+        val seededShutter = if (live.shutterNs > 0L) live.shutterNs else cur.exposure.shutterNs
+        val nextSensor = rearTarget ?: active
+        val clampedIso = if (nextSensor != null) seededIso.coerceIn(nextSensor.isoMin, nextSensor.isoMax) else seededIso
+        viewModelScope.launch {
+            applyAndPersist(
+                cur.copy(
+                    sensorId = nextSensor?.id ?: cur.sensorId,
+                    rawWidth = if (isFront) 0 else cur.rawWidth,
+                    rawHeight = if (isFront) 0 else cur.rawHeight,
+                    proModeEnabled = true,
+                    exposure = cur.exposure.copy(
+                        auto = true,
+                        iso = clampedIso,
+                        shutterNs = if (seededShutter > 0L) seededShutter else cur.exposure.shutterNs,
+                    ),
+                ),
+            )
+            if (isFront) {
+                syncZoomDisplayToActiveSensor()
+                uiMessage.value = "Pro Mode ON — switched to rear camera"
+            }
+        }
+    }
+
+    /** Adjust ISO from the Rangefinder/Pro dial; null switches smoothly to Auto ISO (`A`). */
     fun setIsoFromDial(iso: Int?, commit: Boolean) {
         isoDialJob?.cancel()
         val cur = engine.settings.value
@@ -884,6 +1050,93 @@ class MainViewModel @Inject constructor(
         }
         val next = cur.copy(exposure = nextExp)
         isoDialJob = viewModelScope.launch {
+            engine.applySettings(next)
+            if (commit) {
+                withContext(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
+            }
+        }
+    }
+
+    /** Adjust manual shutter speed (nanoseconds) from the Pro dial; null restores auto exposure. */
+    fun setShutterFromDial(shutterNs: Long?, commit: Boolean) {
+        isoDialJob?.cancel()
+        val cur = engine.settings.value
+        val activeSensor = engine.sensors.value.find { it.id == cur.sensorId } ?: engine.sensors.value.firstOrNull()
+        val nextExp = if (shutterNs == null) {
+            cur.exposure.copy(auto = true)
+        } else {
+            val minExp = activeSensor?.exposureMinNs ?: 100_000L
+            val maxExp = if (cur.captureMode == CaptureMode.VIDEO) {
+                minOf(activeSensor?.exposureMaxNs ?: 100_000_000L, (1_000_000_000L / cur.fps) - 200_000L)
+            } else {
+                minOf(activeSensor?.exposureMaxNs ?: 2_000_000_000L, 2_000_000_000L)
+            }.coerceAtLeast(minExp)
+            val inheritedIso = if (cur.exposure.auto && engine.liveExposure.value.iso > 0) {
+                engine.liveExposure.value.iso
+            } else {
+                cur.exposure.iso
+            }
+            val safeIso = if (activeSensor != null) inheritedIso.coerceIn(activeSensor.isoMin, activeSensor.isoMax) else inheritedIso
+            cur.exposure.copy(
+                auto = false,
+                iso = safeIso,
+                shutterNs = shutterNs.coerceIn(minExp, maxExp),
+            )
+        }
+        val next = cur.copy(exposure = nextExp)
+        isoDialJob = viewModelScope.launch {
+            engine.applySettings(next)
+            if (commit) {
+                withContext(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
+            }
+        }
+    }
+
+    /** Select physical lens aperture on variable-aperture rear sensors; null/0f uses lens default. */
+    fun setApertureFromDial(aperture: Float?, commit: Boolean) {
+        isoDialJob?.cancel()
+        val cur = engine.settings.value
+        val activeSensor = engine.sensors.value.find { it.id == cur.sensorId } ?: engine.sensors.value.firstOrNull()
+        val stops = activeSensor?.availableApertures.orEmpty()
+        if (stops.size <= 1) return
+        val chosen = if (aperture == null || aperture <= 0f) {
+            0f
+        } else {
+            stops.minByOrNull { kotlin.math.abs(it - aperture) } ?: stops.first()
+        }
+        val inheritedIso = if (cur.exposure.auto && engine.liveExposure.value.iso > 0) {
+            engine.liveExposure.value.iso
+        } else {
+            cur.exposure.iso
+        }
+        val inheritedShutter = if (cur.exposure.auto && engine.liveExposure.value.shutterNs > 0L) {
+            engine.liveExposure.value.shutterNs
+        } else {
+            cur.exposure.shutterNs
+        }
+        val nextExp = cur.exposure.copy(
+            auto = false,
+            iso = if (activeSensor != null) inheritedIso.coerceIn(activeSensor.isoMin, activeSensor.isoMax) else inheritedIso,
+            shutterNs = inheritedShutter,
+            aperture = chosen,
+        )
+        val next = cur.copy(exposure = nextExp)
+        isoDialJob = viewModelScope.launch {
+            engine.applySettings(next)
+            if (commit) {
+                withContext(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
+            }
+        }
+    }
+
+    /** Set manual focus diopters (>= 0f) or continuous AF (null / -1f). */
+    fun setManualFocusDiopters(diopters: Float?, commit: Boolean) {
+        val cur = engine.settings.value
+        val activeSensor = engine.sensors.value.find { it.id == cur.sensorId } ?: engine.sensors.value.firstOrNull()
+        val maxD = (activeSensor?.minFocusDiopters ?: 10f).coerceAtLeast(0.5f)
+        val target = if (diopters == null || diopters < 0f) -1f else diopters.coerceIn(0f, maxD)
+        val next = cur.copy(focusDiopters = target)
+        viewModelScope.launch {
             engine.applySettings(next)
             if (commit) {
                 withContext(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
@@ -1987,6 +2240,7 @@ class MainViewModel @Inject constructor(
     override fun onCleared() {
         isAppForeground = false
         latestPreviewSurface = null
+        cancelSelfTimer()
         engine.cancelPendingStart()
         engine.close()
         gimbal.stop()

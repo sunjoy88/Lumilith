@@ -1020,4 +1020,46 @@ object LumilithIcons {
             }
         }
     }
+
+    /** Lucide `<Timer />` — self-timer countdown tool icon */
+    val Timer: ImageVector by lazy {
+        strokeIcon("Timer") {
+            strokePath {
+                moveTo(10f, 2f)
+                lineTo(14f, 2f)
+                moveTo(12f, 14f)
+                lineTo(15f, 11f)
+                circle(12f, 14f, 8f)
+            }
+        }
+    }
+
+    /** Lucide `<Crosshair />` — A/B focus pull mark & rack icon */
+    val FocusTarget: ImageVector by lazy {
+        strokeIcon("FocusTarget") {
+            strokePath {
+                circle(12f, 12f, 7f)
+                moveTo(12f, 2f); lineTo(12f, 6f)
+                moveTo(12f, 18f); lineTo(12f, 22f)
+                moveTo(2f, 12f); lineTo(6f, 12f)
+                moveTo(18f, 12f); lineTo(22f, 12f)
+                circle(12f, 12f, 1.5f)
+            }
+        }
+    }
+
+    /** Dolly zoom perspective-shift icon (frame with opposing diagonal zoom chevrons) */
+    val DollyZoom: ImageVector by lazy {
+        strokeIcon("DollyZoom") {
+            strokePath {
+                roundedRect(3.5f, 5f, 17f, 14f, 2f)
+                moveTo(7.5f, 9f); lineTo(11f, 9f)
+                moveTo(7.5f, 9f); lineTo(7.5f, 12.5f)
+                moveTo(7.5f, 9f); lineTo(10.5f, 12f)
+                moveTo(16.5f, 15f); lineTo(13f, 15f)
+                moveTo(16.5f, 15f); lineTo(16.5f, 11.5f)
+                moveTo(16.5f, 15f); lineTo(13.5f, 12f)
+            }
+        }
+    }
 }

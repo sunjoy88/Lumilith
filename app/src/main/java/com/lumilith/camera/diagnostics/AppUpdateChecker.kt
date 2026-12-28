@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 /**
  * Pure-Kotlin release manifest model, SemVer comparator, and GitHub Pages update checker
- * targeting `https://sunjoy88.github.io/lumilith-dev/assets/releases.json`.
+ * targeting `https://sunjoy88.github.io/halide-dev/assets/releases.json`.
  */
 data class ReleaseManifestInfo(
     val latestTag: String,
@@ -48,7 +48,7 @@ sealed interface UpdateCheckState {
 
 object AppUpdateChecker {
 
-    const val GITHUB_PAGES_URL = "https://sunjoy88.github.io/lumilith-dev"
+    const val GITHUB_PAGES_URL = "https://sunjoy88.github.io/halide-dev"
     const val RELEASES_MANIFEST_URL = "$GITHUB_PAGES_URL/assets/releases.json"
 
     private const val CONNECT_TIMEOUT_MS = 8_000

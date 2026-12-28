@@ -645,6 +645,10 @@ vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float lumaStrength, float c
 }
 
 void main() {
+    // Screen-space UV Jacobian evaluated unconditionally outside branches so GLSL ES 3.00
+    // 2x2 quad derivatives are exact across all rotations, flips, zooms, and EIS mesh warps.
+    vec2 uvDx = dFdx(vUv);
+    vec2 uvDy = dFdy(vUv);
     vec3 rgb = sampleLinearBicubic(vUv);
 
     float effGain = (uFilmEnabled == 1) ? max(uFilmScale, 0.25) : 1.0;
@@ -752,11 +756,11 @@ void main() {
 
     // Real-time GPU creative effects (run identically in viewfinder, stills, and video).
     if (uEffectMode == 1) {
-        // 1) Ordered 8x8 Bayer color dither with crisp pixel block feel
+        // 1) Ordered 8x8 Bayer color dither with crisp square pixel blocks
         float block = clamp(floor(min(uOutRes.x, uOutRes.y) / 260.0), 2.0, 6.0);
         vec2 px = floor(gl_FragCoord.xy / block);
-        vec2 cellUv = (px * block + 0.5 * block) / max(uOutRes, vec2(1.0));
-        vec2 uvSnap = clamp(vUv + (cellUv - vScreenUv) * 0.85, vec2(0.0), vec2(1.0));
+        vec2 offsetPx = (px + 0.5) * block - gl_FragCoord.xy;
+        vec2 uvSnap = clamp(vUv + uvDx * offsetPx.x + uvDy * offsetPx.y, vec2(0.0), vec2(1.0));
         vec3 base = texture(uLinearTex, uvSnap).rgb * uLinearScale * effGain;
         base = clamp(base / (base + vec3(0.42)), 0.0, 1.0);
         base = pow(base, vec3(1.0 / 2.2));
@@ -765,7 +769,6 @@ void main() {
         base = clamp(mix(vec3(l), base, 1.28) * 1.12 - 0.04, 0.0, 1.0);
 
         ivec2 b = ivec2(mod(px, 8.0));
-        int idx = b.x + b.y * 8;
         int bayerVal = 0;
         // Recursive 8x8 Bayer threshold in [0..63] via bit interleaving
         int x = b.x ^ b.y;
@@ -784,8 +787,8 @@ void main() {
         cellPx.y = floor(cellPx.x * 1.32);
         vec2 cellIdx = floor(gl_FragCoord.xy / cellPx);
         vec2 cellLocal = fract(gl_FragCoord.xy / cellPx);
-        vec2 cellCenterScreen = (cellIdx + 0.5) * cellPx / max(uOutRes, vec2(1.0));
-        vec2 sampleUv = clamp(vUv + (cellCenterScreen - vScreenUv) * 0.92, vec2(0.0), vec2(1.0));
+        vec2 offsetPx = (cellIdx + 0.5) * cellPx - gl_FragCoord.xy;
+        vec2 sampleUv = clamp(vUv + uvDx * offsetPx.x + uvDy * offsetPx.y, vec2(0.0), vec2(1.0));
 
         vec3 rawCell = texture(uLinearTex, sampleUv).rgb * uLinearScale * effGain;
         vec3 tone = pow(clamp(rawCell / (rawCell + vec3(0.36)), 0.0, 1.0), vec3(1.0 / 2.2));
