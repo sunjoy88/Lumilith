@@ -116,7 +116,7 @@
 
 ## v0.1.2 — GitHub Issues Error Reporter & Crash Guard
 
-- Added in-app sanitized bug & feedback reporting (`FeedbackSheet`) opening structured GitHub Issues (`sunjoy88/halide-dev`) and uncaught-crash recovery banner (`CrashRecorder`, `DiagnosticsSanitizer`).
+- Added in-app sanitized bug & feedback reporting (`FeedbackSheet`) opening structured GitHub Issues (`sunjoy88/lumilith`) and uncaught-crash recovery banner (`CrashRecorder`, `DiagnosticsSanitizer`).
 - Added translucent smoked-glass overlay menus with automatic outside-tap dismissal.
 
 ## v0.1.1 — Tap-to-Focus AF Lock, LUT Previews & Stream Lifecycle Fix

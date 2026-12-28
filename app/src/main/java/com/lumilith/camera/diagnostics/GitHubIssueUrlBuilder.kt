@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets
  */
 object GitHubIssueUrlBuilder {
 
-    const val REPO_ISSUES_NEW_URL = "https://github.com/sunjoy88/halide-dev/issues/new"
+    const val REPO_ISSUES_NEW_URL = "https://github.com/sunjoy88/lumilith/issues/new"
     const val MAX_URL_LENGTH = 4500
 
     fun buildIssueUrl(draft: FeedbackDraft): String {
