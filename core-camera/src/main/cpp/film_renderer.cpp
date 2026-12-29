@@ -52,6 +52,184 @@ void main() {
 }
 )";
 
+// Rutt-Etra Pass A (256x192 GL_RGBA8): 5-tap cross-smoothed post-exposure sRGB (.rgb)
+// plus noise-floor-clamped perceived luminance (.a) for liquid analogue deflection.
+const char* kRuttPrefilterFs = R"(#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uLinearTex;
+uniform float uLinearScale;
+uniform float uFilmScale;
+uniform vec2 uTexelSize;
+out vec4 fragColor;
+
+vec3 ruttLinToSrgb(vec3 c) {
+    vec3 x = clamp(c, 0.0, 1.0);
+    vec3 lo = x * 12.92;
+    vec3 hi = 1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3(0.0031308), x));
+}
+
+void main() {
+    vec2 dx = vec2(uTexelSize.x, 0.0);
+    vec2 dy = vec2(0.0, uTexelSize.y);
+    vec3 c0 = texture(uLinearTex, vUv).rgb;
+    vec3 cL = texture(uLinearTex, clamp(vUv - dx, vec2(0.0), vec2(1.0))).rgb;
+    vec3 cR = texture(uLinearTex, clamp(vUv + dx, vec2(0.0), vec2(1.0))).rgb;
+    vec3 cD = texture(uLinearTex, clamp(vUv - dy, vec2(0.0), vec2(1.0))).rgb;
+    vec3 cU = texture(uLinearTex, clamp(vUv + dy, vec2(0.0), vec2(1.0))).rgb;
+    vec3 smoothLin = (c0 * 2.0 + cL + cR + cD + cU) * (1.0 / 6.0);
+    vec3 srgb = ruttLinToSrgb(smoothLin * (uLinearScale * uFilmScale));
+    float luma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
+    float clampedLuma = smoothstep(0.05, 0.96, luma);
+    fragColor = vec4(srgb, clampedLuma);
+}
+)";
+
+// Rutt-Etra Pass B Vertex Shader: single instanced GL_TRIANGLE_STRIP ribbon drawn
+// top-to-bottom (painter's algorithm) so foreground bright peaks cleanly occlude rear lines.
+const char* kRuttRibbonVs = R"(#version 300 es
+layout(location = 0) in float aColumnT;   // 0.0 -> 1.0 along horizontal scanline
+layout(location = 1) in float aEdgeSign;  // +1.0 top glow edge, -1.0 bottom occlusion skirt
+
+uniform sampler2D uSmoothedTex;
+uniform int uNumLines;
+uniform float uMaxDeflection;
+uniform vec4 uTexRange;     // xMin, xMax, yMin, yMax
+uniform int uRotDeg;        // display/upright rotation (0, 90, 180, 270)
+uniform int uOutputRotDeg;  // <0 for viewfinder/encoder (flipY=1); >=0 for sensor-space still FBO (flipY=0)
+
+out vec3 vSceneColor;
+out float vLuma;
+out float vSignedDist;
+out float vBeamRadius;
+out vec2 vUprightUv;
+
+vec2 mapUprightToSensorUv(vec2 uprightUv) {
+    // Match kQuadVs: crop first, then rotate upright -> sensor UV.
+    vec2 zUv = vec2(mix(uTexRange.x, uTexRange.y, uprightUv.x),
+                    mix(uTexRange.z, uTexRange.w, uprightUv.y));
+    if (uRotDeg == 90) {
+        return vec2(zUv.y, 1.0 - zUv.x);
+    } else if (uRotDeg == 180) {
+        return vec2(1.0 - zUv.x, 1.0 - zUv.y);
+    } else if (uRotDeg == 270) {
+        return vec2(1.0 - zUv.y, zUv.x);
+    }
+    return zUv;
+}
+
+void main() {
+    float nLines = float(max(uNumLines, 1));
+    // Instance 0 at top of frame (rowT ~ 0, yBase = +0.96) down to bottom (yBase = -0.96).
+    float rowT = (float(gl_InstanceID) + 0.5) / nLines;
+    float yBase = mix(0.96, -0.96, rowT);
+    float rowStep = 1.92 / nLines;
+
+    vec2 uprightUv = vec2(aColumnT, rowT);
+    vec2 uv = mapUprightToSensorUv(uprightUv);
+    // Optional 3-tap horizontal micro-smooth along the upright scanline for silky silhouettes.
+    vec2 uvL = mapUprightToSensorUv(vec2(clamp(aColumnT - 0.0045, 0.0, 1.0), rowT));
+    vec2 uvR = mapUprightToSensorUv(vec2(clamp(aColumnT + 0.0045, 0.0, 1.0), rowT));
+    vec4 s = textureLod(uSmoothedTex, uv, 0.0);
+    float lL = textureLod(uSmoothedTex, uvL, 0.0).a;
+    float lR = textureLod(uSmoothedTex, uvR, 0.0).a;
+    float smoothLuma = (lL + s.a * 2.0 + lR) * 0.25;
+
+    vSceneColor = s.rgb;
+    vLuma = smoothLuma;
+    vUprightUv = uprightUv;
+
+    float yPeak = yBase + pow(max(smoothLuma, 0.0), 1.15) * uMaxDeflection;
+    // Resolution-independent NDC beam radius scaled from 2.0 / uNumLines with highlight bloom.
+    float beamRadius = (2.0 / nLines) * 0.55 * (1.0 + smoothLuma * 0.45);
+    vBeamRadius = beamRadius;
+
+    float oy;
+    if (aEdgeSign > 0.0) {
+        oy = yPeak + beamRadius;
+        vSignedDist = beamRadius;
+    } else {
+        oy = min(yBase - rowStep * 1.6, yPeak - beamRadius * 1.5);
+        vSignedDist = oy - yPeak;
+    }
+    float ox = aColumnT * 2.0 - 1.0;
+
+    // For flipY=1 surfaces (viewfinder/encoder), upright NDC maps directly.
+    // For flipY=0 still FBO readback, inverse-rotate so Bitmap.postRotate(uOutputRotDeg) lands upright.
+    vec2 pos = vec2(ox, oy);
+    if (uOutputRotDeg >= 0) {
+        if (uOutputRotDeg == 90) {
+            pos = vec2(-oy, -ox);
+        } else if (uOutputRotDeg == 180) {
+            pos = vec2(-ox, oy);
+        } else if (uOutputRotDeg == 270) {
+            pos = vec2(oy, ox);
+        } else {
+            pos = vec2(ox, -oy);
+        }
+    }
+    gl_Position = vec4(pos, 0.0, 1.0);
+}
+)";
+
+// Rutt-Etra Pass B Fragment Shader: analytic Gaussian phosphor core + halo with
+// incandescent monotone highlight bloom or boosted live scene chroma, plus opaque black skirt.
+const char* kRuttRibbonFs = R"(#version 300 es
+precision highp float;
+
+in vec3 vSceneColor;
+in float vLuma;
+in float vSignedDist;
+in float vBeamRadius;
+in vec2 vUprightUv;
+
+uniform int uColorMode;     // 0 = MONOTONE, 1 = COLOR
+uniform vec3 uMonoColor;
+uniform vec2 uViewportAspect;
+
+out vec4 fragColor;
+
+void main() {
+    float coreSigma = max(vBeamRadius * 0.28, 0.0005);
+    float haloSigma = max(vBeamRadius * 0.90, 0.0012);
+    float d2 = vSignedDist * vSignedDist;
+    float core = exp(-d2 / (coreSigma * coreSigma));
+    float halo = exp(-d2 / (haloSigma * haloSigma));
+
+    vec3 beamRgb;
+    if (uColorMode == 0) {
+        vec3 hotCore = mix(uMonoColor, vec3(1.0), smoothstep(0.65, 1.0, vLuma) * 0.72);
+        beamRgb = mix(uMonoColor * 0.85, hotCore, core);
+    } else {
+        vec3 boostedRgb = mix(vec3(vLuma), vSceneColor, 1.25);
+        boostedRgb = clamp(boostedRgb * (1.0 + 0.35 * (1.0 - vLuma)), 0.0, 1.0);
+        vec3 hotColor = mix(boostedRgb, vec3(1.0), smoothstep(0.75, 1.0, vLuma) * 0.50);
+        beamRgb = mix(boostedRgb * 0.85, hotColor, core);
+    }
+
+    float shadowFade = smoothstep(0.02, 0.22, vLuma);
+
+    // Subtle rounded CRT glass vignette in upright frame coordinates.
+    vec2 p = vUprightUv * 2.0 - 1.0;
+    vec2 pa = p * uViewportAspect;
+    vec2 b = uViewportAspect - vec2(0.08);
+    vec2 q = abs(pa) - b;
+    float roundDist = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - 0.06;
+    float crtMask = 1.0 - smoothstep(-0.08, 0.05, roundDist);
+    float edgeDim = 1.0 - smoothstep(0.78, 1.48, length(p)) * 0.24;
+    float vig = crtMask * edgeDim;
+
+    float intensity = (core + halo * 0.65) * shadowFade * vig;
+    vec3 color = beamRgb * intensity;
+    if (vSignedDist > 0.0) {
+        fragColor = vec4(color, clamp(intensity, 0.0, 1.0));
+    } else {
+        fragColor = vec4(color, 1.0);
+    }
+}
+)";
+
 // 16x16 grid vertex shader for the final composite pass: maps screen coordinates into native
 // sensor UV space FIRST (so portrait viewfinder and landscape MP4 encoder share identical
 // physical axes), then evaluates per-row rolling-shutter un-skew + aspect-corrected rigid
@@ -1563,6 +1741,8 @@ void FilmRenderer::releaseFbos() {
     delFbo(burstRefFbo_, burstRefTex_);
     delFbo(burstAccFboA_, burstAccTexA_);
     delFbo(burstAccFboB_, burstAccTexB_);
+    delFbo(ruttPreFbo_, ruttPreTex_);
+    ruttPreValid_ = false;
     stillW_ = stillH_ = 0;
     tempValid_ = false;
     tempOnA_ = true;
@@ -1592,11 +1772,16 @@ void FilmRenderer::destroy() {
     delProg(tempMergeProg_);
     delProg(chromaDownProg_);
     delProg(chromaFilterProg_);
+    delProg(ruttPreProg_);
+    delProg(ruttRibbonProg_);
     if (vao_) { glDeleteVertexArrays(1, &vao_); vao_ = 0; }
     if (meshVao_) { glDeleteVertexArrays(1, &meshVao_); meshVao_ = 0; }
     if (meshVbo_) { glDeleteBuffers(1, &meshVbo_); meshVbo_ = 0; }
     if (meshIbo_) { glDeleteBuffers(1, &meshIbo_); meshIbo_ = 0; }
     meshIndexCount_ = 0;
+    if (ruttVao_) { glDeleteVertexArrays(1, &ruttVao_); ruttVao_ = 0; }
+    if (ruttVbo_) { glDeleteBuffers(1, &ruttVbo_); ruttVbo_ = 0; }
+    ruttVertexCount_ = 0;
     ready_ = false;
     preparedThisFrame_ = false;
 }
@@ -2258,8 +2443,12 @@ void FilmRenderer::runFilmAnalysisPasses(const LookParams& look, bool syncKeyRea
             filmScale_ = std::pow(2.0f, look.filmEvOffset);
         }
 
-        // 3. Halation extract + 2-pass wide separable Gaussian blur
-        if (look.filmHalStrength > 0.001f) {
+        // 3. Rutt-Etra Pass A (256x192 GL_RGBA8 pre-filter) runs once per frame; bypass halation.
+        ruttPreValid_ = false;
+        if (look.effectMode == 4) {
+            runRuttEtraPrefilter(look);
+        } else if (look.filmHalStrength > 0.001f) {
+            // 3B. Halation extract + 2-pass wide separable Gaussian blur
             glBindFramebuffer(GL_FRAMEBUFFER, halFboA_);
             glViewport(0, 0, halW_, halH_);
             glUseProgram(halExtractProg_);
@@ -2308,6 +2497,145 @@ void FilmRenderer::runFilmAnalysisPasses(const LookParams& look, bool syncKeyRea
     preparedThisFrame_ = true;
 }
 
+bool FilmRenderer::ensureRuttEtraResources() {
+    auto loc = [](GLuint p, const char* name) { return glGetUniformLocation(p, name); };
+    if (!ruttPreProg_) {
+        ruttPreProg_ = compileProgram(kQuadVs, kRuttPrefilterFs);
+        if (!ruttPreProg_) return false;
+        uRuttPre_.flipY = loc(ruttPreProg_, "uFlipY");
+        uRuttPre_.rotDeg = loc(ruttPreProg_, "uRotDeg");
+        uRuttPre_.texRange = loc(ruttPreProg_, "uTexRange");
+        uRuttPre_.stabParams = loc(ruttPreProg_, "uStabParams");
+        uRuttPre_.linearTex = loc(ruttPreProg_, "uLinearTex");
+        uRuttPre_.linearScale = loc(ruttPreProg_, "uLinearScale");
+        uRuttPre_.filmScale = loc(ruttPreProg_, "uFilmScale");
+        uRuttPre_.texelSize = loc(ruttPreProg_, "uTexelSize");
+    }
+    if (!ruttRibbonProg_) {
+        ruttRibbonProg_ = compileProgram(kRuttRibbonVs, kRuttRibbonFs);
+        if (!ruttRibbonProg_) return false;
+        uRutt_.smoothedTex = loc(ruttRibbonProg_, "uSmoothedTex");
+        uRutt_.numLines = loc(ruttRibbonProg_, "uNumLines");
+        uRutt_.maxDeflection = loc(ruttRibbonProg_, "uMaxDeflection");
+        uRutt_.colorMode = loc(ruttRibbonProg_, "uColorMode");
+        uRutt_.monoColor = loc(ruttRibbonProg_, "uMonoColor");
+        uRutt_.texRange = loc(ruttRibbonProg_, "uTexRange");
+        uRutt_.rotDeg = loc(ruttRibbonProg_, "uRotDeg");
+        uRutt_.outputRotDeg = loc(ruttRibbonProg_, "uOutputRotDeg");
+        uRutt_.viewportAspect = loc(ruttRibbonProg_, "uViewportAspect");
+    }
+    if (!ruttPreFbo_ || !ruttPreTex_) {
+        bool dummyFloat = false;
+        if (!createFbo(kRuttPreW, kRuttPreH, /*wantFloat=*/false, ruttPreFbo_, ruttPreTex_, dummyFloat)) {
+            return false;
+        }
+        glBindTexture(GL_TEXTURE_2D, ruttPreTex_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    if (!ruttVao_ || !ruttVbo_) {
+        // Static horizontal strip: X_SEGMENTS = 220 columns, 2 vertices per column = 442 vertices.
+        std::vector<float> verts;
+        verts.reserve((kRuttXSegments + 1) * 4);
+        for (int i = 0; i <= kRuttXSegments; ++i) {
+            float t = float(i) / float(kRuttXSegments);
+            verts.push_back(t);
+            verts.push_back(1.0f);   // top phosphor edge
+            verts.push_back(t);
+            verts.push_back(-1.0f);  // bottom opaque occlusion skirt
+        }
+        ruttVertexCount_ = (kRuttXSegments + 1) * 2;
+        glGenVertexArrays(1, &ruttVao_);
+        glGenBuffers(1, &ruttVbo_);
+        glBindVertexArray(ruttVao_);
+        glBindBuffer(GL_ARRAY_BUFFER, ruttVbo_);
+        glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 1, GL_FLOAT, GL_FALSE, 2 * sizeof(float), reinterpret_cast<void*>(0));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, 2 * sizeof(float), reinterpret_cast<void*>(sizeof(float)));
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
+    return true;
+}
+
+void FilmRenderer::runRuttEtraPrefilter(const LookParams& look) {
+    (void)look;
+    if (!ensureRuttEtraResources()) return;
+    const GLuint srcLinear = activeLinearTex_ ? activeLinearTex_ : linearTex_;
+    if (!srcLinear) return;
+
+    glBindVertexArray(vao_);
+    glBindFramebuffer(GL_FRAMEBUFFER, ruttPreFbo_);
+    glViewport(0, 0, kRuttPreW, kRuttPreH);
+    glUseProgram(ruttPreProg_);
+    glUniform1i(uRuttPre_.flipY, 0);
+    glUniform1i(uRuttPre_.rotDeg, 0);
+    glUniform4f(uRuttPre_.texRange, 0.f, 1.f, 0.f, 1.f);
+    glUniform4f(uRuttPre_.stabParams, 0.f, 0.f, 0.f, 1.f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, srcLinear);
+    glUniform1i(uRuttPre_.linearTex, 0);
+    glUniform1f(uRuttPre_.linearScale, linearScale_);
+    glUniform1f(uRuttPre_.filmScale, filmScale_);
+    glUniform2f(uRuttPre_.texelSize, 1.0f / float(kRuttPreW), 1.0f / float(kRuttPreH));
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    ruttPreValid_ = true;
+}
+
+void FilmRenderer::drawRuttEtra(const LookParams& look,
+                                bool flipY,
+                                float xMin, float xMax, float yMin, float yMax,
+                                int outPixelW, int outPixelH,
+                                int rotDeg,
+                                int outputRotDeg) {
+    if (!ensureRuttEtraResources()) return;
+    if (!ruttPreValid_) {
+        runRuttEtraPrefilter(look);
+        if (!ruttPreValid_) return;
+    }
+
+    const int numLines = std::clamp(look.ruttEtraLines, 64, 160);
+    const float reliefNorm = std::clamp(look.effectScale, 0.0f, 1.0f);
+    const float maxDeflection = reliefNorm * 0.28f;
+    const int uprightRot = ((rotDeg % 360) + 360) % 360;
+
+    // For flipY=0 still captures, viewport aspect in upright space swaps width/height at 90/270.
+    const bool swapAspect = (!flipY && (uprightRot == 90 || uprightRot == 270));
+    const float upW = float(swapAspect ? std::max(outPixelH, 1) : std::max(outPixelW, 1));
+    const float upH = float(swapAspect ? std::max(outPixelW, 1) : std::max(outPixelH, 1));
+    const float vpX = (upW >= upH) ? (upW / upH) : 1.0f;
+    const float vpY = (upH > upW) ? (upH / upW) : 1.0f;
+
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glUseProgram(ruttRibbonProg_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, ruttPreTex_);
+    glUniform1i(uRutt_.smoothedTex, 0);
+    glUniform1i(uRutt_.numLines, numLines);
+    glUniform1f(uRutt_.maxDeflection, maxDeflection);
+    glUniform1i(uRutt_.colorMode, (look.effectColorMode == 1) ? 1 : 0);
+    glUniform3f(uRutt_.monoColor, look.effectTint[0], look.effectTint[1], look.effectTint[2]);
+    glUniform4f(uRutt_.texRange, xMin, xMax, yMin, yMax);
+    glUniform1i(uRutt_.rotDeg, uprightRot);
+    glUniform1i(uRutt_.outputRotDeg, outputRotDeg);
+    glUniform2f(uRutt_.viewportAspect, vpX, vpY);
+
+    glBindVertexArray(ruttVao_);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, ruttVertexCount_, numLines);
+    glBindVertexArray(0);
+    glDisable(GL_BLEND);
+}
+
 static inline void applyDigitalZoomRange(float digitalZoom,
                                          float& xMin, float& xMax,
                                          float& yMin, float& yMax) {
@@ -2336,6 +2664,24 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
     if (!ready_ || !preparedThisFrame_) return;
 
     applyDigitalZoomRange(look.digitalZoom, xMin, xMax, yMin, yMax);
+    if (look.filmEnabled && look.effectMode == 4) {
+        // Viewfinder/encoder (flipY=true) render directly upright (outputRotDeg=-1).
+        // Still capture (flipY=false) renders into sensor-space FBO with inverse rotation so
+        // Camera2Engine's Bitmap.postRotate(previewRotDeg) lands with upright horizontal scanlines.
+        int ruttRotDeg = rotDeg;
+        int outputRotDeg = -1;
+        float rXMin = xMin, rXMax = xMax, rYMin = yMin, rYMax = yMax;
+        if (!flipY) {
+            outputRotDeg = ((look.previewRotDeg % 360) + 360) % 360;
+            ruttRotDeg = outputRotDeg;
+            if (outputRotDeg == 90 || outputRotDeg == 270) {
+                rXMin = yMin; rXMax = yMax;
+                rYMin = xMin; rYMax = xMax;
+            }
+        }
+        drawRuttEtra(look, flipY, rXMin, rXMax, rYMin, rYMax, outPixelW, outPixelH, ruttRotDeg, outputRotDeg);
+        return;
+    }
     const GLuint srcLinear = activeLinearTex_ ? activeLinearTex_ : linearTex_;
 
     glBindVertexArray(meshVao_);

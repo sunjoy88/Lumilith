@@ -1,6 +1,7 @@
 package com.lumilith.camera.ui
 
 import android.graphics.Bitmap
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -84,8 +85,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -96,6 +100,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -126,6 +131,8 @@ import com.lumilith.domain.FocusPointState
 import com.lumilith.domain.LiveExposureReadout
 import com.lumilith.domain.LogProfile
 import com.lumilith.domain.OutputMode
+import com.lumilith.domain.RuttEtraColorMode
+import com.lumilith.domain.RuttEtraPhosphor
 import com.lumilith.domain.SensorInfo
 import com.lumilith.domain.StillCaptureFormat
 import java.util.Locale
@@ -816,6 +823,33 @@ fun EffectLineIcon(
                 drawLine(tint, Offset(cx - inner, cy - off), Offset(cx + inner, cy - off), strokeWidth = sw)
                 drawLine(tint, Offset(cx - inner, cy + off), Offset(cx + inner, cy + off), strokeWidth = sw)
             }
+            "fx_rutt_etra" -> {
+                // Stacked analogue oscilloscope scanlines with smooth topographic peak deflection
+                val padX = w * 0.12f
+                val spanW = w - padX * 2f
+                val rowCount = 5
+                val startY = h * 0.30f
+                val rowGap = (h * 0.50f) / (rowCount - 1)
+                val segs = 18
+                for (row in 0 until rowCount) {
+                    val baseY = startY + row * rowGap
+                    val rowWeight = 0.55f + 0.45f * (row.toFloat() / (rowCount - 1))
+                    val path = Path()
+                    for (i in 0..segs) {
+                        val t = i.toFloat() / segs
+                        val x = padX + t * spanW
+                        val bell = kotlin.math.exp(-kotlin.math.pow(((t - 0.5f) / 0.22f).toDouble(), 2.0)).toFloat()
+                        val side = 0.35f * kotlin.math.exp(-kotlin.math.pow(((t - 0.27f) / 0.12f).toDouble(), 2.0)).toFloat()
+                        val y = baseY - (bell * 0.90f + side) * h * 0.17f * rowWeight
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(
+                        path = path,
+                        color = tint.copy(alpha = (0.45f + 0.55f * (row.toFloat() / (rowCount - 1))).coerceIn(0f, 1f)),
+                        style = Stroke(width = sw * 1.05f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+            }
             else -> {
                 // Blob tracking: 1px open corner brackets + fine crosshair + center dot
                 val left = w * 0.16f
@@ -975,12 +1009,18 @@ fun K1000FilmCanisterButton(
                 K1000EngravedWhite
             }
             "fx_blob" -> Color(settings.effectCustomization.blobColor.hex)
+            "fx_rutt_etra" -> if (settings.effectCustomization.ruttEtraColorMode == RuttEtraColorMode.MONOTONE) {
+                Color(settings.effectCustomization.resolvedRuttEtraHex())
+            } else {
+                K1000EngravedWhite
+            }
             else -> K1000EngravedWhite
         }
         val fxShort = when (fxKey) {
             "fx_dither" -> "DITHER"
             "fx_ascii" -> "ASCII"
             "fx_blob" -> "TRACK"
+            "fx_rutt_etra" -> "RUTT"
             else -> "EFFECT"
         }
         Column(
@@ -2086,6 +2126,7 @@ fun K1000EffectCustomizerPanel(
                         "fx_dither" -> "STIPPLE DITHER"
                         "fx_ascii" -> "ASCII ART"
                         "fx_blob" -> "BLOB TRACKING"
+                        "fx_rutt_etra" -> "RUTT-ETRA"
                         else -> "EFFECT"
                     },
                     color = K1000EngravedWhite,
@@ -2311,6 +2352,11 @@ fun K1000EffectCustomizerPanel(
                     range = 0f..1f,
                     onChange = { v -> onUpdate { it.copy(secondaryParam = v) } },
                 )
+            } else if (effectKey == "fx_rutt_etra") {
+                RuttEtraControlTray(
+                    customization = customization,
+                    onUpdate = onUpdate,
+                )
             } else {
                 EffectTuneSliderRow(
                     label = "AMOUNT",
@@ -2318,6 +2364,343 @@ fun K1000EffectCustomizerPanel(
                     value = customization.secondaryParam,
                     range = 0f..1f,
                     onChange = { v -> onUpdate { it.copy(secondaryParam = v) } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RuttEtraControlTray(
+    customization: EffectCustomization,
+    onUpdate: ((EffectCustomization) -> EffectCustomization) -> Unit,
+) {
+    val view = LocalView.current
+    val brassColor = Color(0xFFC89B3C)
+    val trayBg = Color(0xFF0D0D0D)
+    val trayWell = Color(0xFF151515)
+    val trayBorder = Color(0xFF262626)
+
+    // Scoped drag states prevent parent viewfinder recompositions during smooth drags.
+    var lastReliefPct by remember { mutableIntStateOf((customization.ruttEtraRelief * 100f).roundToInt()) }
+    var lastLineCount by remember { mutableIntStateOf(customization.ruttEtraLineCount) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // 1. DetentSegmentedRail: MONOTONE | COLOR
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(trayBg)
+                .border(1.dp, trayBorder, RoundedCornerShape(10.dp))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RuttEtraColorMode.entries.forEach { mode ->
+                val active = customization.ruttEtraColorMode == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (active) brassColor else Color.Transparent)
+                        .clickable(role = Role.Button) {
+                            if (!active) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onUpdate { it.copy(ruttEtraColorMode = mode) }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = mode.label,
+                        color = if (active) Color(0xFF0D0D0D) else K1000MutedInk,
+                        fontSize = 9.5.sp,
+                        fontFamily = JetBrainsMono,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+
+        // 2. Monotone Phosphor Picker (animated collapse when COLOR is active)
+        AnimatedVisibility(
+            visible = customization.ruttEtraColorMode == RuttEtraColorMode.MONOTONE,
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            ) + fadeIn(animationSpec = tween(160)),
+            exit = shrinkVertically(
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            ) + fadeOut(animationSpec = tween(140)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(trayWell)
+                    .border(1.dp, trayBorder, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // Row 1 — Hardware Phosphor Swatch Strip (>= 44.dp touch targets)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val customColor = Color(RuttEtraPhosphor.hsvToHex(customization.ruttEtraCustomHue))
+                    RuttEtraPhosphor.entries.forEach { preset ->
+                        val active = customization.ruttEtraPhosphor == preset
+                        val dotColor = if (preset == RuttEtraPhosphor.CUSTOM) customColor else Color(preset.hex)
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    onUpdate { it.copy(ruttEtraPhosphor = preset) }
+                                }
+                                .semantics { contentDescription = "${preset.label} phosphor" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            // Outer machined brass ring when active (multi-hue ring for Custom)
+                            Canvas(modifier = Modifier.size(30.dp)) {
+                                val strokePx = 1.6.dp.toPx()
+                                if (preset == RuttEtraPhosphor.CUSTOM) {
+                                    val sweep = Brush.sweepGradient(
+                                        listOf(
+                                            Color(0xFFFF3B30),
+                                            Color(0xFFFFB000),
+                                            Color(0xFF2BFF52),
+                                            Color(0xFF6CE5FF),
+                                            Color(0xFF8B5CF6),
+                                            Color(0xFFFF3B30),
+                                        ),
+                                    )
+                                    drawCircle(
+                                        brush = sweep,
+                                        radius = size.minDimension / 2f - strokePx / 2f,
+                                        style = Stroke(width = if (active) strokePx * 1.35f else strokePx * 0.9f),
+                                    )
+                                } else if (active) {
+                                    drawCircle(
+                                        color = brassColor,
+                                        radius = size.minDimension / 2f - strokePx / 2f,
+                                        style = Stroke(width = strokePx * 1.25f),
+                                    )
+                                } else {
+                                    drawCircle(
+                                        color = trayBorder,
+                                        radius = size.minDimension / 2f - strokePx / 2f,
+                                        style = Stroke(width = 1.dp.toPx()),
+                                    )
+                                }
+                                // Soft phosphor glow + crisp inner dot
+                                drawCircle(
+                                    color = dotColor.copy(alpha = if (active) 0.32f else 0.14f),
+                                    radius = size.minDimension * 0.36f,
+                                )
+                                drawCircle(
+                                    color = dotColor,
+                                    radius = size.minDimension * 0.23f,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Row 2 — Inline Continuous Phosphor Hue Rail (shown when Custom is selected)
+                AnimatedVisibility(
+                    visible = customization.ruttEtraPhosphor == RuttEtraPhosphor.CUSTOM,
+                    enter = expandVertically(
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    ) + fadeIn(animationSpec = tween(150)),
+                    exit = shrinkVertically(
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    ) + fadeOut(animationSpec = tween(120)),
+                ) {
+                    RuttEtraHueRail(
+                        hueDeg = customization.ruttEtraCustomHue,
+                        onHueChange = { newHue ->
+                            onUpdate { it.copy(ruttEtraCustomHue = newHue, ruttEtraPhosphor = RuttEtraPhosphor.CUSTOM) }
+                        },
+                    )
+                }
+            }
+        }
+
+        // 3. RELIEF precision slider (0% -> 100%, default 55%)
+        EffectTuneSliderRow(
+            label = "RELIEF",
+            valueText = "${(customization.ruttEtraRelief * 100f).roundToInt()}%",
+            value = customization.ruttEtraRelief,
+            range = 0f..1f,
+            onChange = { v ->
+                val clamped = v.coerceIn(0f, 1f)
+                val pct = (clamped * 100f).roundToInt()
+                if (pct != lastReliefPct && pct % 2 == 0) {
+                    lastReliefPct = pct
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                }
+                onUpdate { it.copy(ruttEtraRelief = clamped) }
+            },
+        )
+
+        // 4. LINES precision slider (64 -> 160, default 112)
+        EffectTuneSliderRow(
+            label = "LINES",
+            valueText = "${customization.ruttEtraLineCount}",
+            value = customization.ruttEtraLineCount.toFloat(),
+            range = 64f..160f,
+            onChange = { v ->
+                val count = v.roundToInt().coerceIn(64, 160)
+                if (count != lastLineCount) {
+                    lastLineCount = count
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                }
+                onUpdate { it.copy(ruttEtraLineCount = count) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun RuttEtraHueRail(
+    hueDeg: Float,
+    onHueChange: (Float) -> Unit,
+) {
+    val view = LocalView.current
+    val currentOnHueChange by rememberUpdatedState(onHueChange)
+    var localHue by remember { mutableFloatStateOf(((hueDeg % 360f) + 360f) % 360f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var lastHapticBucket by remember { mutableIntStateOf((localHue / 10f).roundToInt()) }
+
+    LaunchedEffect(hueDeg, isDragging) {
+        if (!isDragging) {
+            localHue = ((hueDeg % 360f) + 360f) % 360f
+        }
+    }
+
+    val spectrumStops = remember {
+        (0..12).map { i ->
+            Color(RuttEtraPhosphor.hsvToHex(i * 30f, sat = 0.88f, value = 1.0f))
+        }
+    }
+    val activeHex = RuttEtraPhosphor.hsvToHex(localHue, sat = 0.88f, value = 1.0f)
+    val readoutText = "${localHue.roundToInt()}° · ${RuttEtraPhosphor.formatHexRgb(activeHex)}"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "PHOSPHOR HUE",
+                color = K1000MutedInk,
+                fontSize = 8.5.sp,
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.8.sp,
+            )
+            Text(
+                text = readoutText,
+                color = Color(0xFFFFB000),
+                fontSize = 9.5.sp,
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.SemiBold,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        val next = (frac * 360f).coerceIn(0f, 359.9f)
+                        localHue = next
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        currentOnHueChange(next)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { isDragging = true },
+                        onDragEnd = { isDragging = false },
+                        onDragCancel = { isDragging = false },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val frac = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            val next = (frac * 360f).coerceIn(0f, 359.9f)
+                            localHue = next
+                            val bucket = (next / 10f).roundToInt()
+                            if (bucket != lastHapticBucket) {
+                                lastHapticBucket = bucket
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                            currentOnHueChange(next)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val trackH = 8.dp.toPx()
+                val cy = size.height / 2f
+                val corner = CornerRadius(trackH / 2f, trackH / 2f)
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(spectrumStops),
+                    topLeft = Offset(0f, cy - trackH / 2f),
+                    size = Size(size.width, trackH),
+                    cornerRadius = corner,
+                )
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.45f),
+                    topLeft = Offset(0f, cy - trackH / 2f),
+                    size = Size(size.width, trackH),
+                    cornerRadius = corner,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                // Calibrated degree ticks below spectrum rail
+                for (tick in 0..12) {
+                    val tx = (tick / 12f) * size.width
+                    val major = tick % 3 == 0
+                    val tickTop = cy + trackH / 2f + 3.dp.toPx()
+                    val tickLen = if (major) 5.dp.toPx() else 3.dp.toPx()
+                    drawLine(
+                        color = if (major) K1000EngravedWhite.copy(alpha = 0.45f) else K1000MutedInk.copy(alpha = 0.35f),
+                        start = Offset(tx, tickTop),
+                        end = Offset(tx, tickTop + tickLen),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+                // Machined brass thumb ring filled with active phosphor hue
+                val thumbX = (localHue / 360f).coerceIn(0f, 1f) * size.width
+                val outerR = 9.dp.toPx()
+                drawCircle(color = Color(0xFF0D0D0D), radius = outerR + 1.5.dp.toPx(), center = Offset(thumbX, cy))
+                drawCircle(color = Color(activeHex), radius = outerR - 1.5.dp.toPx(), center = Offset(thumbX, cy))
+                drawCircle(
+                    color = Color(0xFFC89B3C),
+                    radius = outerR,
+                    center = Offset(thumbX, cy),
+                    style = Stroke(width = 2.dp.toPx()),
                 )
             }
         }

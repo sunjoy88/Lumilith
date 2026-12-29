@@ -2671,6 +2671,7 @@ class Camera2Engine @Inject constructor(
                 effectVariant = params.effectVariant,
                 effectColorMode = params.effectColorMode,
                 blobMaxCount = params.blobMaxCount,
+                ruttEtraLines = params.ruttEtraLines,
             )
             if (pushLut) {
                 lastFilmLutBytes?.let { bytes ->

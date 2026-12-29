@@ -172,6 +172,60 @@ enum class AsciiColorMode(
     RED("RED", 0.94f, 0.27f, 0.20f, 0xFFF04533, true),
 }
 
+/** Color rendering mode for the Rutt-Etra live vector oscilloscope effect. */
+enum class RuttEtraColorMode(val label: String) {
+    MONOTONE("MONOTONE"),
+    COLOR("COLOR"),
+}
+
+/** Hardware phosphor presets plus custom continuous hue option for Rutt-Etra Monotone mode. */
+enum class RuttEtraPhosphor(
+    val label: String,
+    val r: Float,
+    val g: Float,
+    val b: Float,
+    val hex: Long,
+) {
+    AMBER("Amber", 1.00f, 0.69f, 0.00f, 0xFFFFB000),
+    GREEN("Green", 0.17f, 1.00f, 0.32f, 0xFF2BFF52),
+    CYAN("Cyan", 0.42f, 0.90f, 1.00f, 0xFF6CE5FF),
+    RED("Red", 0.90f, 0.22f, 0.15f, 0xFFE63926),
+    WHITE("White", 0.92f, 0.90f, 0.87f, 0xFFEAE6DF),
+    CUSTOM("Custom", 0.77f, 0.40f, 1.00f, 0xFFC466FF);
+
+    companion object {
+        /** Convert hue [0..360) to vivid CRT phosphor RGB (S = 0.88, V = 1.0). */
+        fun hsvToRgb(hueDeg: Float, sat: Float = 0.88f, value: Float = 1.0f): Triple<Float, Float, Float> {
+            val h = ((hueDeg % 360f) + 360f) % 360f
+            val c = value * sat
+            val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+            val m = value - c
+            val (r1, g1, b1) = when {
+                h < 60f -> Triple(c, x, 0f)
+                h < 120f -> Triple(x, c, 0f)
+                h < 180f -> Triple(0f, c, x)
+                h < 240f -> Triple(0f, x, c)
+                h < 300f -> Triple(x, 0f, c)
+                else -> Triple(c, 0f, x)
+            }
+            return Triple(r1 + m, g1 + m, b1 + m)
+        }
+
+        fun hsvToHex(hueDeg: Float, sat: Float = 0.88f, value: Float = 1.0f): Long {
+            val (r, g, b) = hsvToRgb(hueDeg, sat, value)
+            val ri = (r * 255f).toInt().coerceIn(0, 255)
+            val gi = (g * 255f).toInt().coerceIn(0, 255)
+            val bi = (b * 255f).toInt().coerceIn(0, 255)
+            return 0xFF000000L or (ri.toLong() shl 16) or (gi.toLong() shl 8) or bi.toLong()
+        }
+
+        fun formatHexRgb(hex: Long): String {
+            val rgb = hex and 0xFFFFFFL
+            return "#%06X".format(java.util.Locale.US, rgb)
+        }
+    }
+}
+
 /** Per-effect live tuning parameters shared across viewfinder, stills, and video. */
 data class EffectCustomization(
     val ditherColor: DitherColorPreset = DitherColorPreset.WHITE,
@@ -189,7 +243,31 @@ data class EffectCustomization(
     val blobColor: DitherColorPreset = DitherColorPreset.WHITE,
     /** Maximum number of simultaneous salient blobs tracked (2..24). */
     val blobCount: Int = 10,
-)
+    /** Rutt-Etra colour rendering mode: single phosphor vs. full-scene chroma phosphor. */
+    val ruttEtraColorMode: RuttEtraColorMode = RuttEtraColorMode.MONOTONE,
+    /** Active Rutt-Etra monotone phosphor preset (or CUSTOM using [ruttEtraCustomHue]). */
+    val ruttEtraPhosphor: RuttEtraPhosphor = RuttEtraPhosphor.AMBER,
+    /** Continuous custom hue (0..360 deg) used when [ruttEtraPhosphor] == CUSTOM. */
+    val ruttEtraCustomHue: Float = 285f,
+    /** Vertical Z-deflection intensity (0.0..1.0, default 0.55 -> ~0.154 NDC). */
+    val ruttEtraRelief: Float = 0.55f,
+    /** Horizontal phosphor scanline instance count (64..160, default 112). */
+    val ruttEtraLineCount: Int = 112,
+) {
+    fun resolvedRuttEtraRgb(): Triple<Float, Float, Float> =
+        if (ruttEtraPhosphor == RuttEtraPhosphor.CUSTOM) {
+            RuttEtraPhosphor.hsvToRgb(ruttEtraCustomHue)
+        } else {
+            Triple(ruttEtraPhosphor.r, ruttEtraPhosphor.g, ruttEtraPhosphor.b)
+        }
+
+    fun resolvedRuttEtraHex(): Long =
+        if (ruttEtraPhosphor == RuttEtraPhosphor.CUSTOM) {
+            RuttEtraPhosphor.hsvToHex(ruttEtraCustomHue)
+        } else {
+            ruttEtraPhosphor.hex
+        }
+}
 
 data class CaptureSettings(
     /** null = engine picks the best RAW sensor. */

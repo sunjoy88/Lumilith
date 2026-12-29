@@ -88,6 +88,14 @@ private:
     bool beginBurstFromLinear();
     bool accumulateBurstFromLinear(const LookParams& look, float shiftUvX, float shiftUvY);
     void runFilmAnalysisPasses(const LookParams& look, bool syncKeyRead = false);
+    bool ensureRuttEtraResources();
+    void runRuttEtraPrefilter(const LookParams& look);
+    void drawRuttEtra(const LookParams& look,
+                      bool flipY,
+                      float xMin, float xMax, float yMin, float yMax,
+                      int outPixelW, int outPixelH,
+                      int rotDeg,
+                      int outputRotDeg);
     void cacheUniforms();
     GLuint compileProgram(const char* vs, const char* fs);
 
@@ -169,6 +177,23 @@ private:
         GLint blobLinkCount = -1, blobLinks = -1;
     } uComp_;
 
+    struct RuttPrefilterUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint linearTex = -1, linearScale = -1, filmScale = -1, texelSize = -1;
+    } uRuttPre_;
+
+    struct RuttRibbonUniforms {
+        GLint smoothedTex = -1;
+        GLint numLines = -1;
+        GLint maxDeflection = -1;
+        GLint colorMode = -1;
+        GLint monoColor = -1;
+        GLint texRange = -1;
+        GLint rotDeg = -1;
+        GLint outputRotDeg = -1;
+        GLint viewportAspect = -1;
+    } uRutt_;
+
     bool ready_ = false;
     bool preparedThisFrame_ = false;
 
@@ -244,6 +269,17 @@ private:
     GLuint burstAccFboB_ = 0, burstAccTexB_ = 0;
     bool burstActiveOnA_ = true;
     float burstAccCount_ = 0.0f;
+
+    // Lazy-allocated Rutt-Etra Pass A (256x192 GL_RGBA8) & Pass B instanced ribbon resources
+    static constexpr int kRuttPreW = 256;
+    static constexpr int kRuttPreH = 192;
+    static constexpr int kRuttXSegments = 220;
+    GLuint ruttPreProg_ = 0;
+    GLuint ruttRibbonProg_ = 0;
+    GLuint ruttPreFbo_ = 0, ruttPreTex_ = 0;
+    GLuint ruttVao_ = 0, ruttVbo_ = 0;
+    int ruttVertexCount_ = 0;
+    bool ruttPreValid_ = false;
 
     // Smoothed auto-key scanner state
     float smoothedKeyEv_ = 0.0f;

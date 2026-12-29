@@ -164,10 +164,12 @@ class FilmRepository @Inject constructor(
         val effectMode = effectModeForKey(stock.key)
         val isEffect = effectMode != 0
         val fx = settings.effectCustomization
+        val ruttRgb = fx.resolvedRuttEtraRgb()
         val effectiveScale = when (effectMode) {
             1 -> fx.ditherDotScale
             2 -> 0.65f + fx.secondaryParam * 0.95f
             3 -> 0.45f + fx.secondaryParam * 0.75f
+            4 -> fx.ruttEtraRelief.coerceIn(0f, 1f)
             else -> 1.0f
         }
         val effectiveContrast = when (effectMode) {
@@ -178,18 +180,21 @@ class FilmRepository @Inject constructor(
             1 -> fx.ditherColor.r
             2 -> fx.asciiColorMode.r
             3 -> fx.blobColor.r
+            4 -> ruttRgb.first
             else -> fx.ditherColor.r
         }
         val tintG = when (effectMode) {
             1 -> fx.ditherColor.g
             2 -> fx.asciiColorMode.g
             3 -> fx.blobColor.g
+            4 -> ruttRgb.second
             else -> fx.ditherColor.g
         }
         val tintB = when (effectMode) {
             1 -> fx.ditherColor.b
             2 -> fx.asciiColorMode.b
             3 -> fx.blobColor.b
+            4 -> ruttRgb.third
             else -> fx.ditherColor.b
         }
         val effectVariant = when (effectMode) {
@@ -198,6 +203,7 @@ class FilmRepository @Inject constructor(
         }
         val effectColorMode = when (effectMode) {
             2 -> if (fx.asciiColorMode.isMonochrome) 1 else 0
+            4 -> if (fx.ruttEtraColorMode == com.lumilith.domain.RuttEtraColorMode.COLOR) 1 else 0
             else -> 0
         }
         return FilmLookParams(
@@ -237,6 +243,7 @@ class FilmRepository @Inject constructor(
             effectVariant = effectVariant,
             effectColorMode = effectColorMode,
             blobMaxCount = fx.blobCount.coerceIn(2, 24),
+            ruttEtraLines = fx.ruttEtraLineCount.coerceIn(64, 160),
         )
     }
 
@@ -329,11 +336,13 @@ class FilmRepository @Inject constructor(
         const val EFFECT_KEY_DITHER = "fx_dither"
         const val EFFECT_KEY_ASCII = "fx_ascii"
         const val EFFECT_KEY_BLOB = "fx_blob"
+        const val EFFECT_KEY_RUTT_ETRA = "fx_rutt_etra"
 
         fun effectModeForKey(key: String?): Int = when (key) {
             EFFECT_KEY_DITHER -> 1
             EFFECT_KEY_ASCII -> 2
             EFFECT_KEY_BLOB -> 3
+            EFFECT_KEY_RUTT_ETRA -> 4
             else -> 0
         }
 
@@ -450,6 +459,44 @@ class FilmRepository @Inject constructor(
                     textHex = "#ECFEFF",
                     numHex = "#22D3EE",
                     numText = "CV",
+                ),
+            ),
+            FilmStock(
+                index = 1004,
+                key = EFFECT_KEY_RUTT_ETRA,
+                brand = "FX",
+                name = "Rutt-Etra",
+                fullName = "Rutt-Etra",
+                process = "FX",
+                kind = "GPU",
+                group = "EFFECTS",
+                desc = "Live analogue vector oscilloscope with hidden-line phosphor scanlines in monotone or scene colour.",
+                boxIso = 100,
+                balanceKelvin = 5500,
+                slide = false,
+                ev = 0.0f,
+                halation = 0f,
+                halThr = 0.99f,
+                halTintR = 1f,
+                halTintG = 1f,
+                halTintB = 1f,
+                grain = 0f,
+                grainSize = 1f,
+                mono = false,
+                monoMixR = 0f,
+                monoMixG = 0f,
+                monoMixB = 0f,
+                source = "lumilith",
+                state = "builtin",
+                lookHash = 0L,
+                lutFile = "",
+                badge = FilmBadge(
+                    bgHex = "#0D0D0D",
+                    bandHex = "#C89B3C",
+                    accentHex = "#FFB000",
+                    textHex = "#EAE6DF",
+                    numHex = "#FFB000",
+                    numText = "CRT",
                 ),
             ),
         )

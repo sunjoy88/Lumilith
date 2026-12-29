@@ -987,6 +987,17 @@ fun FilmShelfSheet(
                                                 if (entry.stock.group.equals("EFFECTS", ignoreCase = true)) {
                                                     val fxTint = when (entry.stock.key) {
                                                         "fx_dither" -> Color(settings.effectCustomization.ditherColor.hex)
+                                                        "fx_ascii" -> if (settings.effectCustomization.asciiColorMode.isMonochrome) {
+                                                            Color(settings.effectCustomization.asciiColorMode.hex)
+                                                        } else {
+                                                            if (isCentered) K1000GoldenYellow else K1000EngravedWhite
+                                                        }
+                                                        "fx_blob" -> Color(settings.effectCustomization.blobColor.hex)
+                                                        "fx_rutt_etra" -> if (settings.effectCustomization.ruttEtraColorMode == com.lumilith.domain.RuttEtraColorMode.MONOTONE) {
+                                                            Color(settings.effectCustomization.resolvedRuttEtraHex())
+                                                        } else {
+                                                            if (isCentered) K1000GoldenYellow else K1000EngravedWhite
+                                                        }
                                                         else -> if (isCentered) K1000GoldenYellow else K1000EngravedWhite
                                                     }
                                                     RecessedGaugeWell(

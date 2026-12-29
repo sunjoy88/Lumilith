@@ -138,6 +138,7 @@ object NativePipeline {
         effectVariant: Int = 0,
         effectColorMode: Int = 0,
         blobMaxCount: Int = 10,
+        ruttEtraLines: Int = 112,
     )
 
     /** Disable the preview/film LUT. */

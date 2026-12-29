@@ -17,6 +17,8 @@ import com.lumilith.domain.LogProfile
 import com.lumilith.domain.NoiseReductionLevel
 import com.lumilith.domain.OutputMode
 import com.lumilith.domain.ProcessingToggles
+import com.lumilith.domain.RuttEtraColorMode
+import com.lumilith.domain.RuttEtraPhosphor
 import com.lumilith.domain.SlateInfo
 import com.lumilith.domain.StabilizationMode
 import com.lumilith.domain.StillCaptureFormat
@@ -228,6 +230,11 @@ class SettingsStore @Inject constructor(
             put("asciiColorMode", s.effectCustomization.asciiColorMode.name)
             put("blobColor", s.effectCustomization.blobColor.name)
             put("blobCount", s.effectCustomization.blobCount)
+            put("ruttEtraColorMode", s.effectCustomization.ruttEtraColorMode.name)
+            put("ruttEtraPhosphor", s.effectCustomization.ruttEtraPhosphor.name)
+            put("ruttEtraCustomHue", s.effectCustomization.ruttEtraCustomHue.toDouble())
+            put("ruttEtraRelief", s.effectCustomization.ruttEtraRelief.toDouble())
+            put("ruttEtraLineCount", s.effectCustomization.ruttEtraLineCount)
         })
         put("focusDiopters", s.focusDiopters.toDouble())
         put("processing", JSONObject().apply {
@@ -397,6 +404,23 @@ class SettingsStore @Inject constructor(
                 }.getOrDefault(defaults.effectCustomization.blobColor),
                 blobCount = (fx?.optInt("blobCount", defaults.effectCustomization.blobCount)
                     ?: defaults.effectCustomization.blobCount).coerceIn(2, 24),
+                ruttEtraColorMode = runCatching {
+                    RuttEtraColorMode.valueOf(fx?.optString("ruttEtraColorMode").orEmpty())
+                }.getOrDefault(defaults.effectCustomization.ruttEtraColorMode),
+                ruttEtraPhosphor = runCatching {
+                    RuttEtraPhosphor.valueOf(fx?.optString("ruttEtraPhosphor").orEmpty())
+                }.getOrDefault(defaults.effectCustomization.ruttEtraPhosphor),
+                ruttEtraCustomHue = fx?.optDouble(
+                    "ruttEtraCustomHue",
+                    defaults.effectCustomization.ruttEtraCustomHue.toDouble(),
+                )?.toFloat()?.let { ((it % 360f) + 360f) % 360f }
+                    ?: defaults.effectCustomization.ruttEtraCustomHue,
+                ruttEtraRelief = fx?.optDouble(
+                    "ruttEtraRelief",
+                    defaults.effectCustomization.ruttEtraRelief.toDouble(),
+                )?.toFloat()?.coerceIn(0f, 1f) ?: defaults.effectCustomization.ruttEtraRelief,
+                ruttEtraLineCount = (fx?.optInt("ruttEtraLineCount", defaults.effectCustomization.ruttEtraLineCount)
+                    ?: defaults.effectCustomization.ruttEtraLineCount).coerceIn(64, 160),
             ),
             watermark = WatermarkSettings(
                 enabled = wm?.optBoolean("enabled", defaults.watermark.enabled) ?: defaults.watermark.enabled,
