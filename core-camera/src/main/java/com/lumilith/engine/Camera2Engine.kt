@@ -2445,8 +2445,8 @@ class Camera2Engine @Inject constructor(
                     focusDiopters = -1f,
                 )
             }
-            virtualFocusX = sensorNorm.x.coerceIn(0f, 1f)
-            virtualFocusY = sensorNorm.y.coerceIn(0f, 1f)
+            virtualFocusX = sensorNorm.u.coerceIn(0f, 1f)
+            virtualFocusY = sensorNorm.v.coerceIn(0f, 1f)
             pushFilmLookIfPresent(pushLut = false)
             _focusState.value = FocusPointState(
                 normX = normX.coerceIn(0f, 1f),
