@@ -10,10 +10,10 @@ import org.junit.Test
 class AppUpdateAndEmailTest {
 
     @Test
-    fun `update checker targets lumilith GitHub Pages URL and manifest`() {
-        assertEquals("https://sunjoy88.github.io/lumilith", AppUpdateChecker.GITHUB_PAGES_URL)
+    fun `update checker targets Lumilith GitHub Pages URL and manifest`() {
+        assertEquals("https://sunjoy88.github.io/Lumilith", AppUpdateChecker.GITHUB_PAGES_URL)
         assertEquals(
-            "https://sunjoy88.github.io/lumilith/assets/releases.json",
+            "https://sunjoy88.github.io/Lumilith/assets/releases.json",
             AppUpdateChecker.RELEASES_MANIFEST_URL,
         )
     }
@@ -32,10 +32,10 @@ class AppUpdateAndEmailTest {
     fun `manifest parser extracts title, stripped release notes, and APK download url`() {
         val manifestJson = """
             {
-              "repository": "sunjoy88/lumilith",
+              "repository": "sunjoy88/Lumilith",
               "latestTag": "v0.2.7",
-              "downloadUrl": "https://github.com/sunjoy88/lumilith/releases/download/v0.2.7/Lumilith-v0.2.7.apk",
-              "releaseUrl": "https://github.com/sunjoy88/lumilith/releases/tag/v0.2.7",
+              "downloadUrl": "https://github.com/sunjoy88/Lumilith/releases/download/v0.2.7/Lumilith-v0.2.7.apk",
+              "releaseUrl": "https://github.com/sunjoy88/Lumilith/releases/tag/v0.2.7",
               "releases": [
                 {
                   "tag": "v0.2.7",
@@ -56,7 +56,7 @@ class AppUpdateAndEmailTest {
         assertEquals("Settings Overhaul & Update Checker", parsed.title)
         assertEquals(2, parsed.notes.size)
         assertEquals("Full-Screen Settings: Added ergonomic bottom thumb bar.", parsed.notes[0])
-        assertEquals("https://github.com/sunjoy88/lumilith/releases/download/v0.2.7/Lumilith-v0.2.7.apk", parsed.downloadUrl)
+        assertEquals("https://github.com/sunjoy88/Lumilith/releases/download/v0.2.7/Lumilith-v0.2.7.apk", parsed.downloadUrl)
 
         val avail = AppUpdateChecker.evaluateUpdate("0.2.6", parsed)
         assertTrue(avail is UpdateCheckState.UpdateAvailable)

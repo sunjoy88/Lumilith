@@ -137,9 +137,11 @@ object NativePipeline {
         effectTintB: Float = 0.96f,
         effectVariant: Int = 0,
         effectColorMode: Int = 0,
-        blobMaxCount: Int = 10,
         ruttEtraLines: Int = 112,
     )
+
+    /** Configure GPU simulated shallow-DOF blur (0..1) anchored at normalized sensor UV (focusX, focusY). */
+    external fun setVirtualDof(strength: Float, focusX: Float, focusY: Float)
 
     /** Disable the preview/film LUT. */
     external fun clearLut()

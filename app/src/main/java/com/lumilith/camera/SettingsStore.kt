@@ -228,8 +228,6 @@ class SettingsStore @Inject constructor(
             put("secondaryParam", s.effectCustomization.secondaryParam.toDouble())
             put("asciiGlyphMode", s.effectCustomization.asciiGlyphMode.name)
             put("asciiColorMode", s.effectCustomization.asciiColorMode.name)
-            put("blobColor", s.effectCustomization.blobColor.name)
-            put("blobCount", s.effectCustomization.blobCount)
             put("ruttEtraColorMode", s.effectCustomization.ruttEtraColorMode.name)
             put("ruttEtraPhosphor", s.effectCustomization.ruttEtraPhosphor.name)
             put("ruttEtraCustomHue", s.effectCustomization.ruttEtraCustomHue.toDouble())
@@ -399,11 +397,6 @@ class SettingsStore @Inject constructor(
                 asciiColorMode = runCatching {
                     AsciiColorMode.valueOf(fx?.optString("asciiColorMode").orEmpty())
                 }.getOrDefault(defaults.effectCustomization.asciiColorMode),
-                blobColor = runCatching {
-                    DitherColorPreset.valueOf(fx?.optString("blobColor").orEmpty())
-                }.getOrDefault(defaults.effectCustomization.blobColor),
-                blobCount = (fx?.optInt("blobCount", defaults.effectCustomization.blobCount)
-                    ?: defaults.effectCustomization.blobCount).coerceIn(2, 24),
                 ruttEtraColorMode = runCatching {
                     RuttEtraColorMode.valueOf(fx?.optString("ruttEtraColorMode").orEmpty())
                 }.getOrDefault(defaults.effectCustomization.ruttEtraColorMode),

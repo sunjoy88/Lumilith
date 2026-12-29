@@ -640,67 +640,41 @@ uniform int uZebras;
 uniform float uZebraHi;
 uniform int uPeaking;
 uniform float uPeakGain;
-uniform int uEffectMode; // 0=off, 1=stipple dither, 2=ASCII art, 3=blob tracking
+uniform int uEffectMode; // 0=off, 1=stipple dither, 2=ASCII art, 4=Rutt-Etra
 uniform float uEffectScale;
 uniform float uEffectContrast;
 uniform vec3 uEffectTint;
 uniform int uEffectVariant;   // ASCII: 0=symbols, 1=binary (0/1)
 uniform int uEffectColorMode; // ASCII: 0=true color, 1=monochrome tint
-uniform int uBlobCount;
-uniform vec4 uBlobBoxes[24];  // (cx, cy, halfW, halfH) in sensor UV
-uniform int uBlobLinkCount;
-uniform vec4 uBlobLinks[32];  // (x0, y0, x1, y1) in sensor UV
+uniform float uDofBlur;       // Simulated shallow-DOF blur (0=off, 0..1)
+uniform vec2 uFocusUv;        // Normalized focus anchor UV
 
-// Compact 3x5 pixel bitmap glyphs for tiny blob coordinate labels: 0-9, 'x', 'y', ':'
-int coordGlyphBit(int code, int gx, int gy) {
-    if (gx < 0 || gx > 2 || gy < 0 || gy > 4) return 0;
-    int m = 0;
-    // Packed 15-bit mask (row 0 = top MSB: 3 bits per row)
-    if (code == 0) m = 31599;      // 0: 111 101 101 101 111
-    else if (code == 1) m = 11415; // 1: 010 110 010 010 111
-    else if (code == 2) m = 29671; // 2: 111 001 111 100 111
-    else if (code == 3) m = 29391; // 3: 111 001 111 001 111
-    else if (code == 4) m = 23497; // 4: 101 101 111 001 001
-    else if (code == 5) m = 31183; // 5: 111 100 111 001 111
-    else if (code == 6) m = 31215; // 6: 111 100 111 101 111
-    else if (code == 7) m = 29257; // 7: 111 001 001 001 001
-    else if (code == 8) m = 31727; // 8: 111 101 111 101 111
-    else if (code == 9) m = 31695; // 9: 111 101 111 001 111
-    else if (code == 10) m = 2725; // x: 000 101 010 101 000
-    else if (code == 11) m = 2722; // y: 000 101 010 010 010
-    else if (code == 12) m = 1040; // :: 000 010 000 010 000
-    else return 0;
-    int bitPos = (4 - gy) * 3 + (2 - gx);
-    return (m >> bitPos) & 1;
-}
+vec3 sampleVirtualDofLinear(vec2 uv, vec3 sharpRgb, float blurAmt, vec2 focusUv) {
+    float aspect = max(uOutRes.x, 1.0) / max(uOutRes.y, 1.0);
+    vec2 diff = (uv - focusUv);
+    diff.x *= aspect;
+    float dist = length(diff);
+    float coc = smoothstep(0.14, 0.72, dist) * clamp(blurAmt, 0.0, 1.0);
+    if (coc < 0.015) return sharpRgb;
 
-float drawCoordLabel(vec2 p, int xVal, int yVal) {
-    // p is pixel coord relative to bottom-left of label box (5px tall, 4px cell stride)
-    if (p.y < 0.0 || p.y >= 5.0 || p.x < 0.0) return 0.0;
-    int slot = int(floor(p.x / 4.0));
-    int gx = int(floor(mod(p.x, 4.0)));
-    int gy = 4 - int(floor(p.y));
-    if (gx >= 3) return 0.0;
-
-    int cx = clamp(xVal, 0, 9999);
-    int cy = clamp(yVal, 0, 9999);
-    // Format: "x:XXXX y:YYYY" (skipping leading zeros for compactness? Fixed slots keep shader fast)
-    int code = -1;
-    if (slot == 0) code = 10;                  // x
-    else if (slot == 1) code = 12;             // :
-    else if (slot == 2) code = (cx / 1000) % 10;
-    else if (slot == 3) code = (cx / 100) % 10;
-    else if (slot == 4) code = (cx / 10) % 10;
-    else if (slot == 5) code = cx % 10;
-    else if (slot == 6) code = -1;             // space
-    else if (slot == 7) code = 11;             // y
-    else if (slot == 8) code = 12;             // :
-    else if (slot == 9) code = (cy / 1000) % 10;
-    else if (slot == 10) code = (cy / 100) % 10;
-    else if (slot == 11) code = (cy / 10) % 10;
-    else if (slot == 12) code = cy % 10;
-    if (code < 0) return 0.0;
-    return float(coordGlyphBit(code, gx, gy));
+    float radiusPx = coc * mix(2.0, 18.0, clamp(blurAmt, 0.0, 1.0));
+    vec2 stepUv = vec2(radiusPx) * uLinearTexel * (max(uOutRes.x, uOutRes.y) / 1080.0);
+    // 12-tap Vogel golden-angle optical aperture disk with subtle highlight boost
+    vec3 acc = sharpRgb;
+    float wSum = 1.0;
+    const float kGolden = 2.39996323;
+    for (int i = 1; i <= 12; ++i) {
+        float fi = float(i);
+        float r = sqrt(fi / 12.0);
+        float ang = fi * kGolden;
+        vec2 offs = vec2(cos(ang), sin(ang)) * r * stepUv;
+        vec3 s = texture(uLinearTex, clamp(uv + offs, vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+        float lum = dot(s, vec3(0.2126, 0.7152, 0.0722));
+        float w = 1.0 + smoothstep(0.55, 1.8, lum) * 0.9;
+        acc += s * w;
+        wSum += w;
+    }
+    return acc / wSum;
 }
 
 float log10f(float x) {
@@ -890,6 +864,9 @@ void main() {
     vec2 uvDx = dFdx(vUv);
     vec2 uvDy = dFdy(vUv);
     vec3 rgb = sampleLinearBicubic(vUv);
+    if (uEffectMode == 0 && uDofBlur > 0.001) {
+        rgb = sampleVirtualDofLinear(vUv, rgb, uDofBlur, uFocusUv);
+    }
 
     float effGain = (uFilmEnabled == 1) ? max(uFilmScale, 0.25) : 1.0;
 
@@ -1112,77 +1089,6 @@ void main() {
             // True color glyphs over clean deep obsidian bed
             vec3 bgBed = vec3(0.02, 0.022, 0.026) + trueCol * 0.04 * lum;
             outc = clamp(mix(bgBed, trueCol, ink), 0.0, 1.0);
-        }
-    } else if (uEffectMode == 3) {
-        // 3) Blob Tracking: UNTOUCHED natural camera picture + crisp 1px screen-space overlay
-        //    (1px rectangular bounding boxes, center dots, x/y coord labels, 1px dashed plexus links).
-        float det = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
-        if (abs(det) > 1e-10) {
-            float invDet = 1.0 / det;
-            vec3 overlayCol = uEffectTint;
-            float overlayAlpha = 0.0;
-
-            // Convert sensor-UV delta to screen-pixel delta accurately across rotation/zoom/crop
-            // 1) 1px dashed straight plexus connecting lines between tracked blob centers
-            int linkN = clamp(uBlobLinkCount, 0, 32);
-            for (int i = 0; i < 32; ++i) {
-                if (i >= linkN) break;
-                vec4 lnk = uBlobLinks[i];
-                vec2 duA = vUv - lnk.xy;
-                vec2 duS = lnk.zw - lnk.xy;
-                vec2 relA = vec2(duA.x * uvDy.y - duA.y * uvDy.x, -duA.x * uvDx.y + duA.y * uvDx.x) * invDet;
-                vec2 segPx = vec2(duS.x * uvDy.y - duS.y * uvDy.x, -duS.x * uvDx.y + duS.y * uvDx.x) * invDet;
-                float segLen = length(segPx);
-                if (segLen > 4.0) {
-                    vec2 dir = segPx / segLen;
-                    float proj = dot(relA, dir);
-                    if (proj >= 0.0 && proj <= segLen) {
-                        float dist = length(relA - dir * proj);
-                        if (dist <= 0.55 && mod(proj, 7.0) < 4.0) {
-                            overlayAlpha = max(overlayAlpha, 0.86);
-                        }
-                    }
-                }
-            }
-
-            // 2) 1px rectangular bounding boxes, tiny center dot, and x/y pixel coordinate labels
-            int blobN = clamp(uBlobCount, 0, 24);
-            for (int i = 0; i < 24; ++i) {
-                if (i >= blobN) break;
-                vec4 b = uBlobBoxes[i];
-                vec2 du = vUv - b.xy;
-                vec2 pxOff = vec2(du.x * uvDy.y - du.y * uvDy.x, -du.x * uvDx.y + du.y * uvDx.x) * invDet;
-                vec2 c1 = vec2(b.z * uvDy.y - b.w * uvDy.x, -b.z * uvDx.y + b.w * uvDx.x) * invDet;
-                vec2 c2 = vec2(b.z * uvDy.y + b.w * uvDy.x, -b.z * uvDx.y - b.w * uvDx.x) * invDet;
-                vec2 halfPx = max(max(abs(c1), abs(c2)), vec2(6.0));
-
-                vec2 a = abs(pxOff);
-                // Strictly 1px border (0.5px half-stroke centered on box perimeter)
-                bool onH = (abs(a.y - halfPx.y) <= 0.55 && a.x <= halfPx.x + 0.55);
-                bool onV = (abs(a.x - halfPx.x) <= 0.55 && a.y <= halfPx.y + 0.55);
-                if (onH || onV) {
-                    overlayAlpha = 1.0;
-                }
-                // Tiny crisp center target dot
-                if (length(pxOff) <= 1.6) {
-                    overlayAlpha = 1.0;
-                }
-                // Compact pixel coordinate label right above the top-left edge of the box
-                vec2 lblP = vec2(pxOff.x + halfPx.x, pxOff.y - (halfPx.y + 2.5));
-                if (lblP.x >= 0.0 && lblP.x < 52.0 && lblP.y >= 0.0 && lblP.y < 5.0) {
-                    vec2 boxScreenPx = clamp(gl_FragCoord.xy - pxOff, vec2(0.0), uOutRes);
-                    int coordX = int(boxScreenPx.x + 0.5);
-                    int coordY = int(max(uOutRes.y - boxScreenPx.y, 0.0) + 0.5);
-                    float txt = drawCoordLabel(lblP, coordX, coordY);
-                    if (txt > 0.5) {
-                        overlayAlpha = 1.0;
-                    }
-                }
-            }
-
-            if (overlayAlpha > 0.0) {
-                outc = mix(outc, overlayCol, overlayAlpha);
-            }
         }
     }
 
@@ -1717,10 +1623,8 @@ void FilmRenderer::cacheUniforms() {
     uComp_.effectTint = loc(compositeProg_, "uEffectTint");
     uComp_.effectVariant = loc(compositeProg_, "uEffectVariant");
     uComp_.effectColorMode = loc(compositeProg_, "uEffectColorMode");
-    uComp_.blobCount = loc(compositeProg_, "uBlobCount");
-    uComp_.blobBoxes = loc(compositeProg_, "uBlobBoxes[0]");
-    uComp_.blobLinkCount = loc(compositeProg_, "uBlobLinkCount");
-    uComp_.blobLinks = loc(compositeProg_, "uBlobLinks[0]");
+    uComp_.dofBlur = loc(compositeProg_, "uDofBlur");
+    uComp_.focusUv = loc(compositeProg_, "uFocusUv");
 }
 
 void FilmRenderer::releaseFbos() {
@@ -2092,8 +1996,15 @@ void FilmRenderer::prepareFrame(GLuint rawTex, GLuint shadingTex, const LookPara
     if (!ready_ || !linearFbo_ || !rawTex) return;
     ++frameCounter_;
     renderLinearRaw(rawTex, shadingTex, look);
-    runTemporalDenoise(look);
-    runChromaPyramid(look);
+    // Balanced thermal optimization: skip temporal NR & chroma pyramid when standalone FX replaces output.
+    if (look.effectMode == 0) {
+        runTemporalDenoise(look);
+        runChromaPyramid(look);
+    } else {
+        tempValid_ = false;
+        hasChromaPyr_ = false;
+        activeLinearTex_ = linearTex_;
+    }
     runFilmAnalysisPasses(look, /*syncKeyRead=*/false);
 }
 
@@ -2101,8 +2012,15 @@ void FilmRenderer::prepareYuvFrame(GLuint yTex, GLuint uTex, GLuint vTex, const 
     if (!ready_ || !linearFbo_ || !yTex || !uTex || !vTex) return;
     ++frameCounter_;
     renderLinearYuv(yTex, uTex, vTex, look);
-    runTemporalDenoise(look);
-    runChromaPyramid(look);
+    // Balanced thermal optimization: skip temporal NR & chroma pyramid when standalone FX replaces output.
+    if (look.effectMode == 0) {
+        runTemporalDenoise(look);
+        runChromaPyramid(look);
+    } else {
+        tempValid_ = false;
+        hasChromaPyr_ = false;
+        activeLinearTex_ = linearTex_;
+    }
     runFilmAnalysisPasses(look, /*syncKeyRead=*/false);
 }
 
@@ -2238,157 +2156,6 @@ void FilmRenderer::runFilmAnalysisPasses(const LookParams& look, bool syncKeyRea
                     smoothedKeyEv_ += (rawKeyEv - smoothedKeyEv_) * 0.28f;
                 }
                 filmScale_ = std::pow(2.0f, smoothedKeyEv_ + look.filmEvOffset);
-
-                // Extract dual-polarity salient blob bounding boxes & plexus links for Blob Tracking
-                if (look.effectMode == 3) {
-                    float lumaGrid[count];
-                    for (int i = 0; i < count; ++i) {
-                        float norm = (float(buf[i * 4]) + float(buf[i * 4 + 1]) / 255.0f) / 255.0f;
-                        lumaGrid[i] = norm * 8.0f;
-                    }
-                    // Detect both bright-on-dark (jellyfish) and dark-on-bright (flying birds)
-                    float salience[count];
-                    for (int i = 0; i < count; ++i) {
-                        salience[i] = std::fabs(lumaGrid[i] - meanLuma) / std::max(meanLuma, 0.04f);
-                    }
-                    // Higher sensitivity lowers the minimum contrast threshold
-                    const float sens = std::clamp(look.effectContrast, 0.0f, 1.0f);
-                    const float minSalience = 0.72f - sens * 0.56f;
-                    struct Cand { float score; int x; int y; float cx; float cy; float hw; float hh; };
-                    std::vector<Cand> cands;
-                    cands.reserve(48);
-                    for (int y = 0; y < kKeyH; ++y) {
-                        for (int x = 0; x < kKeyW; ++x) {
-                            const int idx = y * kKeyW + x;
-                            const float s = salience[idx];
-                            if (s < minSalience) continue;
-                            bool isPeak = true;
-                            for (int dy = -1; dy <= 1 && isPeak; ++dy) {
-                                for (int dx = -1; dx <= 1; ++dx) {
-                                    if (dx == 0 && dy == 0) continue;
-                                    int nx = x + dx, ny = y + dy;
-                                    if (nx < 0 || nx >= kKeyW || ny < 0 || ny >= kKeyH) continue;
-                                    if (salience[ny * kKeyW + nx] > s + 0.02f) { isPeak = false; break; }
-                                }
-                            }
-                            if (!isPeak) continue;
-                            // Estimate tight variable box size from active neighboring cells
-                            float sumW = s, sumX = s * (x + 0.5f), sumY = s * (y + 0.5f);
-                            int minX = x, maxX = x, minY = y, maxY = y;
-                            const float spreadThr = s * 0.52f;
-                            for (int dy = -1; dy <= 1; ++dy) {
-                                for (int dx = -1; dx <= 1; ++dx) {
-                                    if (dx == 0 && dy == 0) continue;
-                                    int nx = x + dx, ny = y + dy;
-                                    if (nx < 0 || nx >= kKeyW || ny < 0 || ny >= kKeyH) continue;
-                                    float ns = salience[ny * kKeyW + nx];
-                                    if (ns >= spreadThr) {
-                                        sumW += ns * 0.65f;
-                                        sumX += ns * 0.65f * (nx + 0.5f);
-                                        sumY += ns * 0.65f * (ny + 0.5f);
-                                        minX = std::min(minX, nx);
-                                        maxX = std::max(maxX, nx);
-                                        minY = std::min(minY, ny);
-                                        maxY = std::max(maxY, ny);
-                                    }
-                                }
-                            }
-                            float cx = (sumX / std::max(sumW, 1e-4f)) / float(kKeyW);
-                            float cy = (sumY / std::max(sumW, 1e-4f)) / float(kKeyH);
-                            float hw = std::clamp(0.5f * float(maxX - minX + 0.9f) / float(kKeyW), 0.024f, 0.14f);
-                            float hh = std::clamp(0.5f * float(maxY - minY + 0.9f) / float(kKeyH), 0.028f, 0.16f);
-                            cands.push_back({s, x, y, cx, cy, hw, hh});
-                        }
-                    }
-                    std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
-                        return a.score > b.score;
-                    });
-                    const int desired = std::clamp(look.blobMaxCount, 2, kMaxBlobs);
-                    const int newCount = std::min(desired, static_cast<int>(cands.size()));
-                    float nextBoxes[kMaxBlobs * 4] = {};
-                    for (int i = 0; i < newCount; ++i) {
-                        float cx = cands[i].cx, cy = cands[i].cy, hw = cands[i].hw, hh = cands[i].hh;
-                        // Gentle proximity-based temporal smoothing so boxes glide cleanly
-                        if (hasBlobHistory_ && !syncKeyRead) {
-                            int match = -1;
-                            float bestD = 0.08f * 0.08f;
-                            for (int j = 0; j < blobCount_; ++j) {
-                                float dx = blobBoxes_[j * 4] - cx;
-                                float dy = blobBoxes_[j * 4 + 1] - cy;
-                                float d2 = dx * dx + dy * dy;
-                                if (d2 < bestD) { bestD = d2; match = j; }
-                            }
-                            if (match >= 0) {
-                                const float alpha = 0.35f;
-                                cx = blobBoxes_[match * 4] + (cx - blobBoxes_[match * 4]) * alpha;
-                                cy = blobBoxes_[match * 4 + 1] + (cy - blobBoxes_[match * 4 + 1]) * alpha;
-                                hw = blobBoxes_[match * 4 + 2] + (hw - blobBoxes_[match * 4 + 2]) * alpha;
-                                hh = blobBoxes_[match * 4 + 3] + (hh - blobBoxes_[match * 4 + 3]) * alpha;
-                            }
-                        }
-                        nextBoxes[i * 4] = cx;
-                        nextBoxes[i * 4 + 1] = cy;
-                        nextBoxes[i * 4 + 2] = hw;
-                        nextBoxes[i * 4 + 3] = hh;
-                    }
-                    blobCount_ = newCount;
-                    std::copy(nextBoxes, nextBoxes + kMaxBlobs * 4, blobBoxes_);
-                    hasBlobHistory_ = (newCount > 0);
-
-                    // Build clean spanning-tree + light cross-link plexus graph
-                    blobLinkCount_ = 0;
-                    if (blobCount_ >= 2) {
-                        bool visited[kMaxBlobs] = {};
-                        visited[0] = true;
-                        for (int step = 1; step < blobCount_ && blobLinkCount_ < kMaxBlobLinks; ++step) {
-                            int bestU = -1, bestV = -1;
-                            float bestD2 = 1e9f;
-                            for (int u = 0; u < blobCount_; ++u) {
-                                if (!visited[u]) continue;
-                                for (int v = 0; v < blobCount_; ++v) {
-                                    if (visited[v]) continue;
-                                    float dx = blobBoxes_[u * 4] - blobBoxes_[v * 4];
-                                    float dy = blobBoxes_[u * 4 + 1] - blobBoxes_[v * 4 + 1];
-                                    float d2 = dx * dx + dy * dy;
-                                    if (d2 < bestD2) { bestD2 = d2; bestU = u; bestV = v; }
-                                }
-                            }
-                            if (bestU >= 0 && bestV >= 0) {
-                                visited[bestV] = true;
-                                int li = blobLinkCount_++;
-                                blobLinks_[li * 4] = blobBoxes_[bestU * 4];
-                                blobLinks_[li * 4 + 1] = blobBoxes_[bestU * 4 + 1];
-                                blobLinks_[li * 4 + 2] = blobBoxes_[bestV * 4];
-                                blobLinks_[li * 4 + 3] = blobBoxes_[bestV * 4 + 1];
-                            }
-                        }
-                        // Add a few short secondary plexus triangles matching the reference network
-                        for (int u = 0; u < blobCount_ && blobLinkCount_ < std::min(kMaxBlobLinks, blobCount_ + 4); ++u) {
-                            int bestV = -1;
-                            float bestD2 = 0.22f * 0.22f;
-                            for (int v = u + 2; v < blobCount_; ++v) {
-                                float dx = blobBoxes_[u * 4] - blobBoxes_[v * 4];
-                                float dy = blobBoxes_[u * 4 + 1] - blobBoxes_[v * 4 + 1];
-                                float d2 = dx * dx + dy * dy;
-                                if (d2 < bestD2 && d2 > 0.04f * 0.04f) {
-                                    bestD2 = d2;
-                                    bestV = v;
-                                }
-                            }
-                            if (bestV >= 0) {
-                                int li = blobLinkCount_++;
-                                blobLinks_[li * 4] = blobBoxes_[u * 4];
-                                blobLinks_[li * 4 + 1] = blobBoxes_[u * 4 + 1];
-                                blobLinks_[li * 4 + 2] = blobBoxes_[bestV * 4];
-                                blobLinks_[li * 4 + 3] = blobBoxes_[bestV * 4 + 1];
-                            }
-                        }
-                    }
-                } else {
-                    blobCount_ = 0;
-                    blobLinkCount_ = 0;
-                    hasBlobHistory_ = false;
-                }
             };
 
             const bool sampleNow = syncKeyRead || !hasKeyHistory_ || ((frameCounter_ % 3u) == 0u);
@@ -2443,11 +2210,11 @@ void FilmRenderer::runFilmAnalysisPasses(const LookParams& look, bool syncKeyRea
             filmScale_ = std::pow(2.0f, look.filmEvOffset);
         }
 
-        // 3. Rutt-Etra Pass A (256x192 GL_RGBA8 pre-filter) runs once per frame; bypass halation.
+        // 3. Skip halation extract + blur for ALL standalone FX modes (Dither, ASCII, Rutt-Etra).
         ruttPreValid_ = false;
         if (look.effectMode == 4) {
             runRuttEtraPrefilter(look);
-        } else if (look.filmHalStrength > 0.001f) {
+        } else if (look.effectMode == 0 && look.filmHalStrength > 0.001f) {
             // 3B. Halation extract + 2-pass wide separable Gaussian blur
             glBindFramebuffer(GL_FRAMEBUFFER, halFboA_);
             glViewport(0, 0, halW_, halH_);
@@ -2763,18 +2530,8 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
     glUniform3f(uComp_.effectTint, look.effectTint[0], look.effectTint[1], look.effectTint[2]);
     glUniform1i(uComp_.effectVariant, look.effectVariant);
     glUniform1i(uComp_.effectColorMode, look.effectColorMode);
-    const int uploadBlobs = (look.effectMode == 3)
-        ? std::min(blobCount_, std::clamp(look.blobMaxCount, 2, kMaxBlobs))
-        : 0;
-    glUniform1i(uComp_.blobCount, uploadBlobs);
-    if (uploadBlobs > 0 && uComp_.blobBoxes >= 0) {
-        glUniform4fv(uComp_.blobBoxes, uploadBlobs, blobBoxes_);
-    }
-    const int uploadLinks = (look.effectMode == 3) ? std::min(blobLinkCount_, kMaxBlobLinks) : 0;
-    glUniform1i(uComp_.blobLinkCount, uploadLinks);
-    if (uploadLinks > 0 && uComp_.blobLinks >= 0) {
-        glUniform4fv(uComp_.blobLinks, uploadLinks, blobLinks_);
-    }
+    glUniform1f(uComp_.dofBlur, (look.effectMode == 0) ? std::clamp(look.dofBlur, 0.0f, 1.0f) : 0.0f);
+    glUniform2f(uComp_.focusUv, std::clamp(look.focusX, 0.0f, 1.0f), std::clamp(look.focusY, 0.0f, 1.0f));
 
     glDrawElements(GL_TRIANGLES, meshIndexCount_, GL_UNSIGNED_SHORT, nullptr);
     glBindVertexArray(0);

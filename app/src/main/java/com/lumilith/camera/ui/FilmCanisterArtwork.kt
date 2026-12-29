@@ -666,6 +666,9 @@ data class FilmEmulsionMetadata(
 
 fun resolveFilmMetadata(stock: FilmStock): FilmEmulsionMetadata {
     val k = stock.key.lowercase(Locale.US)
+    if (stock.group.equals("EFFECTS", ignoreCase = true)) {
+        return resolveEffectMetadata(k, stock)
+    }
     val brandUpper = stock.brand.uppercase(Locale.US)
 
     val manufacturer = when {
@@ -794,6 +797,69 @@ fun resolveFilmMetadata(stock: FilmStock): FilmEmulsionMetadata {
         bestLighting = bestLighting,
         emulsionNotes = emulsionNotes,
         readMoreUrl = "https://en.wikipedia.org/w/index.php?search=$encoded",
+    )
+}
+
+private fun resolveEffectMetadata(key: String, stock: FilmStock): FilmEmulsionMetadata = when (key) {
+    "fx_dither" -> FilmEmulsionMetadata(
+        title = "BAYER STIPPLE DITHER",
+        subtitle = "GPU EFFECT · LIVE / STILL / VIDEO",
+        manufacturer = "GLES 3.0 SHADER",
+        colorProfile = "5 INK PRESETS",
+        grain = "8x8 + IGN MATRIX",
+        halation = "UNTOUCHED 16-BIT",
+        contrast = "HIGH BLACK CRUSH",
+        chemicalProcess = "STANDALONE (NO LUT)",
+        yearOfRelease = "ORDERED DITHER",
+        countryOfOrigin = "DOTS · CONTRAST · INK",
+        bestLighting = "Strong silhouettes, high-contrast street scenes, dramatic side-light, and graphic shadows on dark backgrounds.",
+        emulsionNotes = "Hybrid 8x8 Bayer and interleaved gradient noise stipple renderer with subtle contour sharpening on a pure obsidian black bed. Customize live in the FX tray: Ink Color (White, Amber, Green, Cyan, Magenta), Dot Scale (0.6x ultra-fine to 2.5x bold), and Contrast (0–100%).",
+        readMoreUrl = "https://en.wikipedia.org/wiki/Ordered_dithering",
+    )
+    "fx_ascii" -> FilmEmulsionMetadata(
+        title = "ASCII ART MATRIX",
+        subtitle = "GPU EFFECT · LIVE / STILL / VIDEO",
+        manufacturer = "GLES 3.0 SHADER",
+        colorProfile = "COLOR OR 5 MONO INKS",
+        grain = "5x7 GLYPH GRID",
+        halation = "UNTOUCHED 16-BIT",
+        contrast = "VIBRANCE BOOSTED",
+        chemicalProcess = "STANDALONE (NO LUT)",
+        yearOfRelease = "TERMINAL MATRIX",
+        countryOfOrigin = "GLYPHS · COLOR · SIZE",
+        bestLighting = "Bold shapes, neon signs, architecture, portraits, and sunlit subjects with clear luminance separation.",
+        emulsionNotes = "Real-time character-cell renderer mapping scene luminance to a crisp bitmap glyph ramp in either full boosted scene colour or monochrome terminal ink. Customize live in the FX tray: Character Set (10-Symbol ramp or Binary 0/1), Color Mode (True Color or White/Amber/Green/Cyan/Magenta), and Cell Size.",
+        readMoreUrl = "https://en.wikipedia.org/wiki/ASCII_art",
+    )
+    "fx_rutt_etra" -> FilmEmulsionMetadata(
+        title = "RUTT-ETRA OSCILLOSCOPE",
+        subtitle = "GPU EFFECT · LIVE / STILL / VIDEO",
+        manufacturer = "GLES 3.0 INSTANCED",
+        colorProfile = "MONOTONE OR COLOR",
+        grain = "220-SEG RIBBONS",
+        halation = "UNTOUCHED 16-BIT",
+        contrast = "HIDDEN-LINE Z-RELIEF",
+        chemicalProcess = "STANDALONE (NO LUT)",
+        yearOfRelease = "1973 RASTER SYNTH",
+        countryOfOrigin = "RELIEF · LINES · HUE",
+        bestLighting = "Portraits against dark backdrops, stage lighting, reflective glass, and sculpted highlights that pop upward as 3D terrain.",
+        emulsionNotes = "Two-pass analogue vector oscilloscope rendering painter's-ordered phosphor scanlines displaced vertically by smoothed luminance with opaque hidden-line occlusion and incandescent peak bloom. Customize live in the FX tray: Mode (Monotone or Scene Colour), Phosphor Preset (Amber, Green, Cyan, White, Red, or Custom 0°–360° Hue), Relief (0–100%), and Scanline Density (64–160 lines).",
+        readMoreUrl = "https://en.wikipedia.org/wiki/Rutt%E2%80%93Etra_Video_Synthesizer",
+    )
+    else -> FilmEmulsionMetadata(
+        title = stock.fullName.uppercase(Locale.US),
+        subtitle = "GPU EFFECT · LIVE / STILL / VIDEO",
+        manufacturer = "GLES 3.0 SHADER",
+        colorProfile = "REAL-TIME FX",
+        grain = "PROCEDURAL",
+        halation = "UNTOUCHED 16-BIT",
+        contrast = "ADAPTIVE",
+        chemicalProcess = "STANDALONE (NO LUT)",
+        yearOfRelease = "LUMILITH FX",
+        countryOfOrigin = "LIVE TRAY CONTROLS",
+        bestLighting = "Experiment with contrasting light and bold subject silhouettes.",
+        emulsionNotes = stock.desc,
+        readMoreUrl = "https://github.com/sunjoy88/Lumilith",
     )
 }
 

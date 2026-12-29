@@ -76,8 +76,8 @@ interface CameraEngine {
      */
     val audioLevels: StateFlow<FloatArray>
 
-    /** A→B focus pull over [durationMs] with smooth easing. Diopters. */
-    fun startFocusPull(fromDiopters: Float, toDiopters: Float, durationMs: Long)
+    /** Configure simulated shallow-DOF blur strength (0..1) and normalized focus anchor (0..1). */
+    fun setVirtualDof(blurStrength: Float, focusX: Float = 0.5f, focusY: Float = 0.5f) {}
 
     /** Stepless exposure ramp to the target ISO/shutter over [durationMs]. */
     fun startExposureRamp(toIso: Int, toShutterNs: Long, durationMs: Long)

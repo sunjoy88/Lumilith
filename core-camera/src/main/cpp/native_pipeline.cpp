@@ -576,6 +576,9 @@ void renderLoop() {
     int64_t frameIdx = 0;
     auto lastPreviewDrawTime = std::chrono::steady_clock::now() - std::chrono::seconds(1);
     constexpr auto kMaxPreviewInterval = std::chrono::milliseconds(66);
+    // Balanced thermal optimization: cap idle live viewfinder rendering to ~30 fps
+    // while keeping full cadence during MP4 recording, DNG bursts, and still capture.
+    constexpr auto kIdlePreviewInterval = std::chrono::milliseconds(33);
     int64_t prevOisPrimeIdx = -10;
     while (g_running.load(std::memory_order_acquire)) {
         processCommands();
@@ -620,10 +623,15 @@ void renderLoop() {
         const int ringDepth = g_ring.count();
         const auto now = std::chrono::steady_clock::now();
         const bool previewOverdue = (now - lastPreviewDrawTime) >= kMaxPreviewInterval;
-        // Keep the encoder flowing while guaranteeing the viewfinder never freezes
-        // (shed at most every other preview frame under sustained recording load).
-        const bool drawPreviewThis = g_gl.hasPreview() &&
-            (!(encodeThis || dngThis) || ringDepth <= 2 || previewOverdue);
+        const bool idlePacingReady = (now - lastPreviewDrawTime) >= kIdlePreviewInterval;
+        const bool isActiveCapture = encodeThis || dngThis || captureStillThis;
+        // Keep the encoder flowing while guaranteeing the viewfinder never freezes;
+        // during idle preview, cap at ~30 fps to reduce heat and battery drain.
+        const bool drawPreviewThis = g_gl.hasPreview() && (
+            isActiveCapture
+                ? (!(encodeThis || dngThis) || ringDepth <= 2 || previewOverdue)
+                : idlePacingReady
+        );
         if (drawPreviewThis || encodeThis || dngThis || captureStillThis) {
             g_gl.uploadFrame(data);
             if (dngThis && g_src.format == RingBuffer::FORMAT_RAW16) g_dng.push(data);
@@ -644,7 +652,7 @@ void renderLoop() {
                     g_lastClipWhite = effWhite;
                 }
                 const bool runClipCheck = g_clipWarmupLeft > 0 ||
-                    (((frameIdx % 8) == 0) && (!(encodeThis || dngThis) || ringDepth <= 3));
+                    (((frameIdx % 12) == 0) && (!(encodeThis || dngThis) || ringDepth <= 3));
                 if (runClipCheck) {
                     detectRawClipNorm(data, g_src, effBlack, effWhite, g_observedClip, g_lastClipNorm);
                     if (g_clipWarmupLeft > 0) --g_clipWarmupLeft;
@@ -1059,7 +1067,7 @@ Java_com_lumilith_engine_NativePipeline_setFilmLook(
         jfloat lutStrength, jboolean bakeFilmInVideo, jint effectMode,
         jfloat effectScale, jfloat effectContrast,
         jfloat effectTintR, jfloat effectTintG, jfloat effectTintB,
-        jint effectVariant, jint effectColorMode, jint blobMaxCount,
+        jint effectVariant, jint effectColorMode,
         jint ruttEtraLines) {
     std::lock_guard<std::mutex> l(g_lookM);
     g_look.filmEnabled = filmEnabled ? 1 : 0;
@@ -1088,8 +1096,16 @@ Java_com_lumilith_engine_NativePipeline_setFilmLook(
     g_look.effectTint[2] = std::clamp(static_cast<float>(effectTintB), 0.0f, 1.0f);
     g_look.effectVariant = std::clamp(static_cast<int>(effectVariant), 0, 4);
     g_look.effectColorMode = std::clamp(static_cast<int>(effectColorMode), 0, 1);
-    g_look.blobMaxCount = std::clamp(static_cast<int>(blobMaxCount), 2, 24);
     g_look.ruttEtraLines = std::clamp(static_cast<int>(ruttEtraLines), 64, 160);
+}
+
+JNIEXPORT void JNICALL
+Java_com_lumilith_engine_NativePipeline_setVirtualDof(
+        JNIEnv*, jobject, jfloat strength, jfloat focusX, jfloat focusY) {
+    std::lock_guard<std::mutex> l(g_lookM);
+    g_look.dofBlur = std::isfinite(strength) ? std::clamp(static_cast<float>(strength), 0.0f, 1.0f) : 0.0f;
+    g_look.focusX = std::isfinite(focusX) ? std::clamp(static_cast<float>(focusX), 0.0f, 1.0f) : 0.5f;
+    g_look.focusY = std::isfinite(focusY) ? std::clamp(static_cast<float>(focusY), 0.0f, 1.0f) : 0.5f;
 }
 
 JNIEXPORT void JNICALL

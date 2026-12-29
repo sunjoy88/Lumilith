@@ -200,8 +200,6 @@ fun CameraScreen(viewModel: MainViewModel) {
     val activeCameraFeature by viewModel.activeCameraFeature.collectAsState()
     val selfTimerDurationS by viewModel.selfTimerDurationS.collectAsState()
     val selfTimerCountdownS by viewModel.selfTimerCountdownS.collectAsState()
-    val focusA by viewModel.focusA.collectAsState()
-    val focusB by viewModel.focusB.collectAsState()
     val coachMarksCompleted by viewModel.coachMarksCompleted.collectAsState()
     val dollyConfig by viewModel.dollyConfig.collectAsState()
     val dollyRunning by viewModel.dollyRunning.collectAsState()
@@ -274,6 +272,9 @@ fun CameraScreen(viewModel: MainViewModel) {
     LaunchedEffect(activeStockIsEffect) {
         if (prevActiveStockIsEffect && !activeStockIsEffect) {
             effectCustomizerOpen = false
+        }
+        if (activeStockIsEffect) {
+            featureMenuOpen = false
         }
         prevActiveStockIsEffect = activeStockIsEffect
     }
@@ -357,7 +358,7 @@ fun CameraScreen(viewModel: MainViewModel) {
         viewModel.toggleProMode()
     }
     val fixedApertureNotice: () -> Unit = {
-        viewModel.uiMessage.value = "Aperture is fixed on this rear lens — adjust Shutter or ISO"
+        viewModel.uiMessage.value = "Fixed rear lens — using simulated shallow-DOF aperture (f/1.4–f/16)"
     }
     val toggleTopStrip: (ActiveTopStrip) -> Unit = { strip ->
         zoomExpanded = false
@@ -489,8 +490,6 @@ fun CameraScreen(viewModel: MainViewModel) {
                         featureMenuOpen = featureMenuOpen,
                         selfTimerDurationS = selfTimerDurationS,
                         selfTimerCountdownS = selfTimerCountdownS,
-                        focusA = focusA,
-                        focusB = focusB,
                         activeTopStrip = activeTopStrip,
                         zoomExpanded = zoomExpanded,
                         activeProDial = activeProDial,
@@ -623,8 +622,6 @@ fun CameraScreen(viewModel: MainViewModel) {
                     featureMenuOpen = featureMenuOpen,
                     selfTimerDurationS = selfTimerDurationS,
                     selfTimerCountdownS = selfTimerCountdownS,
-                    focusA = focusA,
-                    focusB = focusB,
                     activeTopStrip = activeTopStrip,
                     zoomExpanded = zoomExpanded,
                     activeProDial = activeProDial,
@@ -1501,8 +1498,6 @@ private fun K1000ViewfinderStage(
     featureMenuOpen: Boolean,
     selfTimerDurationS: Int,
     selfTimerCountdownS: Int,
-    focusA: Float?,
-    focusB: Float?,
     activeTopStrip: ActiveTopStrip,
     zoomExpanded: Boolean,
     activeProDial: ProDialTarget,
@@ -1564,6 +1559,7 @@ private fun K1000ViewfinderStage(
                 isRecording = isRecording,
                 focusState = focusState,
                 evBias = settings.filmPushEv,
+                ghostOverlayBitmap = doubleExposure.frame1Preview,
                 interactive = showChromeOverlays,
                 showOverlays = showChromeOverlays,
                 onTapFocus = { nx, ny, w, h, lock ->
@@ -1573,19 +1569,6 @@ private fun K1000ViewfinderStage(
                     .fillMaxSize()
                     .padding(top = topOverlayOffset),
             )
-
-            // Translucent live ghost overlay of Frame 1 during Double Exposure capture
-            doubleExposure.frame1Preview?.let { ghostBmp ->
-                Image(
-                    bitmap = ghostBmp.asImageBitmap(),
-                    contentDescription = "Double exposure Frame 1 ghost overlay",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = topOverlayOffset)
-                        .alpha(0.42f),
-                )
-            }
         }
 
         // Translucent large countdown numeral while Self-Timer ticks down
@@ -1842,15 +1825,15 @@ private fun K1000ViewfinderStage(
 
                 // Unified Camera Features context menu + vertical floating control rail
                 // anchored on the right edge directly above the front-camera toggle.
-                if (activeSheet == ActiveSheet.NONE && (!isRecording || isDollyRunning)) {
+                // Hide Tools button when FX mode is active; keep Dolly Zoom accessible while recording video.
+                if (activeSheet == ActiveSheet.NONE && !activeStockIsEffect && (!isRecording || isCine)) {
                     CameraFeatureMenuAndRail(
                         activeFeature = activeCameraFeature,
                         menuOpen = featureMenuOpen,
                         isCine = isCine,
+                        isRecording = isRecording,
                         isDollyRunning = isDollyRunning,
                         doubleExposure = doubleExposure,
-                        focusA = focusA,
-                        focusB = focusB,
                         selfTimerDurationS = selfTimerDurationS,
                         selfTimerCountdownS = selfTimerCountdownS,
                         onToggleMenu = onToggleFeatureMenu,
@@ -1860,9 +1843,6 @@ private fun K1000ViewfinderStage(
                         onToggleDoubleExposure = { viewModel.toggleDoubleExposure() },
                         onSetDoubleExposureBlend = { viewModel.setDoubleExposureBlend(it) },
                         onResetDoubleExposure = { viewModel.cancelDoubleExposure(disableMode = false) },
-                        onMarkFocusA = { viewModel.markFocusA() },
-                        onMarkFocusB = { viewModel.markFocusB() },
-                        onRunFocusPull = { viewModel.runFocusPull(2500L) },
                         onSetSelfTimer = { viewModel.setSelfTimerDuration(it) },
                         onTriggerBounds = onFeatureMenuBounds,
                         modifier = Modifier
@@ -2244,6 +2224,7 @@ private fun ViewfinderPreviewLayer(
     isRecording: Boolean,
     focusState: FocusPointState,
     evBias: Float,
+    ghostOverlayBitmap: android.graphics.Bitmap? = null,
     interactive: Boolean = true,
     showOverlays: Boolean = true,
     onTapFocus: (Float, Float, Int, Int, Boolean) -> Unit,
@@ -2354,6 +2335,34 @@ private fun ViewfinderPreviewLayer(
             },
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Exact viewport-matched Double Exposure Frame 1 ghost overlay across every aspect ratio
+        if (ghostOverlayBitmap != null && surfaceSize.width > 0 && surfaceSize.height > 0) {
+            val vp = com.lumilith.engine.TapFocusMapper.computePreviewViewport(
+                surfaceW = surfaceSize.width,
+                surfaceH = surfaceSize.height,
+                rawW = rawWidth.coerceAtLeast(1),
+                rawH = rawHeight.coerceAtLeast(1),
+                previewRotDeg = previewRotDeg,
+                cropAspect = guideAspect,
+            )
+            val vpWidthDp = with(density) { vp.width.toDp() }
+            val vpHeightDp = with(density) { vp.height.toDp() }
+            Image(
+                bitmap = ghostOverlayBitmap.asImageBitmap(),
+                contentDescription = "Double exposure Frame 1 ghost overlay",
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier
+                    .offset {
+                        androidx.compose.ui.unit.IntOffset(
+                            vp.x.roundToInt(),
+                            vp.y.roundToInt(),
+                        )
+                    }
+                    .size(width = vpWidthDp, height = vpHeightDp)
+                    .alpha(0.42f),
+            )
+        }
 
         if (showOverlays) {
             FramingGuideOverlay(
@@ -2662,10 +2671,9 @@ private fun CameraFeatureMenuAndRail(
     activeFeature: CameraToolFeature,
     menuOpen: Boolean,
     isCine: Boolean,
+    isRecording: Boolean,
     isDollyRunning: Boolean,
     doubleExposure: com.lumilith.camera.DoubleExposureState,
-    focusA: Float?,
-    focusB: Float?,
     selfTimerDurationS: Int,
     selfTimerCountdownS: Int,
     onToggleMenu: () -> Unit,
@@ -2675,9 +2683,6 @@ private fun CameraFeatureMenuAndRail(
     onToggleDoubleExposure: () -> Unit,
     onSetDoubleExposureBlend: (DoubleExposureBlend) -> Unit,
     onResetDoubleExposure: () -> Unit,
-    onMarkFocusA: () -> Unit,
-    onMarkFocusB: () -> Unit,
-    onRunFocusPull: () -> Unit,
     onSetSelfTimer: (Int) -> Unit,
     onTriggerBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -2689,10 +2694,12 @@ private fun CameraFeatureMenuAndRail(
         selfTimerDurationS > 0 ||
         selfTimerCountdownS > 0
 
-    val effectiveRailFeature = if (activeFeature == CameraToolFeature.NONE && isDollyRunning) {
-        CameraToolFeature.DOLLY_ZOOM
-    } else {
-        activeFeature
+    // Keep Dolly Zoom controls available while recording video, even if the user didn't pre-open the rail.
+    val effectiveRailFeature = when {
+        activeFeature == CameraToolFeature.NONE && (isDollyRunning || (isRecording && isCine)) -> {
+            CameraToolFeature.DOLLY_ZOOM
+        }
+        else -> activeFeature
     }
 
     Column(
@@ -2826,43 +2833,6 @@ private fun CameraFeatureMenuAndRail(
                         }
                     }
 
-                    CameraToolFeature.FOCUS_PULL -> {
-                        RailChipButton(
-                            label = "SET A",
-                            active = focusA != null,
-                            activeBg = Color(0xFF2D281D),
-                            activeFg = K1000GoldenYellow,
-                            borderColor = if (focusA != null) K1000GoldenYellow else K1000Outline,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onMarkFocusA()
-                            },
-                        )
-                        RailChipButton(
-                            label = "SET B",
-                            active = focusB != null,
-                            activeBg = Color(0xFF2D281D),
-                            activeFg = K1000GoldenYellow,
-                            borderColor = if (focusB != null) K1000GoldenYellow else K1000Outline,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onMarkFocusB()
-                            },
-                        )
-                        val canPull = focusA != null && focusB != null
-                        RailChipButton(
-                            label = "PULL",
-                            active = canPull,
-                            activeBg = if (canPull) K1000WarmAmber else Color(0xFF181A1F),
-                            activeFg = if (canPull) K1000OnWarmAmber else K1000MutedInk.copy(alpha = 0.55f),
-                            enabled = canPull,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onRunFocusPull()
-                            },
-                        )
-                    }
-
                     CameraToolFeature.SELF_TIMER -> {
                         listOf(0 to "OFF", 3 to "3S", 10 to "10S").forEach { (secs, label) ->
                             val selected = selfTimerDurationS == secs
@@ -2911,7 +2881,12 @@ private fun CameraFeatureMenuAndRail(
                     icon = LumilithIcons.DollyZoom,
                     label = "Dolly Zoom",
                     selected = activeFeature == CameraToolFeature.DOLLY_ZOOM,
-                    badge = if (isDollyRunning) "LIVE" else null,
+                    enabled = isCine,
+                    badge = when {
+                        !isCine -> "VIDEO"
+                        isDollyRunning -> "LIVE"
+                        else -> null
+                    },
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectFeature(CameraToolFeature.DOLLY_ZOOM)
@@ -2921,26 +2896,22 @@ private fun CameraFeatureMenuAndRail(
                     icon = LumilithIcons.Layers,
                     label = "Double Exposure",
                     selected = activeFeature == CameraToolFeature.DOUBLE_EXPOSURE,
-                    badge = if (doubleExposure.enabled) "2X" else null,
+                    enabled = !isCine && !isRecording,
+                    badge = when {
+                        isCine -> "PHOTO"
+                        doubleExposure.enabled -> "2X"
+                        else -> null
+                    },
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectFeature(CameraToolFeature.DOUBLE_EXPOSURE)
                     },
                 )
                 FeatureMenuRow(
-                    icon = LumilithIcons.FocusTarget,
-                    label = "A/B Focus Pull",
-                    selected = activeFeature == CameraToolFeature.FOCUS_PULL,
-                    badge = if (focusA != null && focusB != null) "A·B" else null,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectFeature(CameraToolFeature.FOCUS_PULL)
-                    },
-                )
-                FeatureMenuRow(
                     icon = LumilithIcons.Timer,
                     label = "Self-Timer",
                     selected = activeFeature == CameraToolFeature.SELF_TIMER,
+                    enabled = !isRecording,
                     badge = if (selfTimerDurationS > 0) "${selfTimerDurationS}S" else null,
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2998,7 +2969,6 @@ private fun CameraFeatureMenuAndRail(
                     menuOpen -> LumilithIcons.Close
                     activeFeature == CameraToolFeature.DOLLY_ZOOM -> LumilithIcons.DollyZoom
                     activeFeature == CameraToolFeature.DOUBLE_EXPOSURE -> LumilithIcons.Layers
-                    activeFeature == CameraToolFeature.FOCUS_PULL -> LumilithIcons.FocusTarget
                     activeFeature == CameraToolFeature.SELF_TIMER -> LumilithIcons.Timer
                     else -> LumilithIcons.Sliders
                 },
@@ -3026,13 +2996,16 @@ private fun FeatureMenuRow(
     label: String,
     selected: Boolean,
     badge: String?,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val contentAlpha = if (enabled) 1f else 0.38f
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (selected) Color(0xFF2B261A) else Color.Transparent)
-            .clickable(role = Role.Button, onClick = onClick)
+            .background(if (selected && enabled) Color(0xFF2B261A) else Color.Transparent)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(contentAlpha)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -3040,27 +3013,27 @@ private fun FeatureMenuRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) K1000GoldenYellow else K1000EngravedWhite,
+            tint = if (selected && enabled) K1000GoldenYellow else K1000EngravedWhite,
             modifier = Modifier.size(15.dp),
         )
         Text(
             text = label,
-            color = if (selected) K1000GoldenYellow else K1000EngravedWhite,
+            color = if (selected && enabled) K1000GoldenYellow else K1000EngravedWhite,
             fontSize = 11.5.sp,
             fontFamily = BarlowCondensed,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (selected && enabled) FontWeight.Bold else FontWeight.Medium,
             letterSpacing = 0.4.sp,
             modifier = Modifier.weight(1f),
         )
         if (!badge.isNullOrBlank()) {
             Text(
                 text = badge,
-                color = K1000GoldenYellow,
+                color = if (enabled) K1000GoldenYellow else K1000MutedInk,
                 fontSize = 9.sp,
                 fontFamily = JetBrainsMono,
                 fontWeight = FontWeight.Bold,
             )
-        } else if (selected) {
+        } else if (selected && enabled) {
             Box(
                 modifier = Modifier
                     .size(6.dp)

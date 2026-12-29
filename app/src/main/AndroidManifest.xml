@@ -19,6 +19,9 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/full_backup_content"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:largeHeap="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.Lumilith.Camera">

@@ -838,8 +838,10 @@ fun EffectLineIcon(
                     for (i in 0..segs) {
                         val t = i.toFloat() / segs
                         val x = padX + t * spanW
-                        val bell = kotlin.math.exp(-kotlin.math.pow(((t - 0.5f) / 0.22f).toDouble(), 2.0)).toFloat()
-                        val side = 0.35f * kotlin.math.exp(-kotlin.math.pow(((t - 0.27f) / 0.12f).toDouble(), 2.0)).toFloat()
+                        val d0 = (t - 0.5f) / 0.22f
+                        val d1 = (t - 0.27f) / 0.12f
+                        val bell = kotlin.math.exp(-(d0 * d0))
+                        val side = 0.35f * kotlin.math.exp(-(d1 * d1))
                         val y = baseY - (bell * 0.90f + side) * h * 0.17f * rowWeight
                         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
@@ -1008,7 +1010,6 @@ fun K1000FilmCanisterButton(
             } else {
                 K1000EngravedWhite
             }
-            "fx_blob" -> Color(settings.effectCustomization.blobColor.hex)
             "fx_rutt_etra" -> if (settings.effectCustomization.ruttEtraColorMode == RuttEtraColorMode.MONOTONE) {
                 Color(settings.effectCustomization.resolvedRuttEtraHex())
             } else {
@@ -1019,7 +1020,6 @@ fun K1000FilmCanisterButton(
         val fxShort = when (fxKey) {
             "fx_dither" -> "DITHER"
             "fx_ascii" -> "ASCII"
-            "fx_blob" -> "TRACK"
             "fx_rutt_etra" -> "RUTT"
             else -> "EFFECT"
         }
@@ -1806,6 +1806,11 @@ fun K1000ProManualStrip(
                         }
 
                         ProDialTarget.APERTURE -> {
+                            val dialStops = if (hasVariableAperture) {
+                                apertures
+                            } else {
+                                com.lumilith.camera.MainViewModel.VIRTUAL_APERTURE_STOPS
+                            }
                             LazyRow(
                                 modifier = Modifier.fillMaxSize(),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
@@ -1813,7 +1818,7 @@ fun K1000ProManualStrip(
                             ) {
                                 item {
                                     ProDialStopChip(
-                                        label = "AUTO",
+                                        label = if (hasVariableAperture) "AUTO" else "NATIVE",
                                         selected = settings.exposure.aperture <= 0f,
                                         onClick = {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1821,7 +1826,7 @@ fun K1000ProManualStrip(
                                         },
                                     )
                                 }
-                                items(apertures) { stop ->
+                                items(dialStops) { stop ->
                                     val selected = settings.exposure.aperture > 0f &&
                                         kotlin.math.abs(settings.exposure.aperture - stop) < 0.05f
                                     ProDialStopChip(
@@ -1958,18 +1963,16 @@ fun K1000ProManualStrip(
                     },
                 )
                 ProParamChip(
-                    label = if (hasVariableAperture) "F" else "FIXED",
+                    label = if (hasVariableAperture) "F" else "vF",
                     value = apertureDisplay,
                     selected = activeDial == ProDialTarget.APERTURE,
-                    manualActive = hasVariableAperture && settings.exposure.aperture > 0f,
-                    readOnly = !hasVariableAperture,
+                    manualActive = settings.exposure.aperture > 0f,
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (hasVariableAperture) {
-                            onSelectDial(
-                                if (activeDial == ProDialTarget.APERTURE) ProDialTarget.NONE else ProDialTarget.APERTURE,
-                            )
-                        } else {
+                        onSelectDial(
+                            if (activeDial == ProDialTarget.APERTURE) ProDialTarget.NONE else ProDialTarget.APERTURE,
+                        )
+                        if (!hasVariableAperture && activeDial != ProDialTarget.APERTURE) {
                             onFixedApertureInfo()
                         }
                     },
@@ -2125,7 +2128,6 @@ fun K1000EffectCustomizerPanel(
                     text = when (effectKey) {
                         "fx_dither" -> "STIPPLE DITHER"
                         "fx_ascii" -> "ASCII ART"
-                        "fx_blob" -> "BLOB TRACKING"
                         "fx_rutt_etra" -> "RUTT-ETRA"
                         else -> "EFFECT"
                     },
@@ -2288,65 +2290,6 @@ fun K1000EffectCustomizerPanel(
                 }
                 EffectTuneSliderRow(
                     label = "GLYPH",
-                    valueText = "${(customization.secondaryParam * 100f).roundToInt()}%",
-                    value = customization.secondaryParam,
-                    range = 0f..1f,
-                    onChange = { v -> onUpdate { it.copy(secondaryParam = v) } },
-                )
-            } else if (effectKey == "fx_blob") {
-                // Tracking box & plexus line color preset row (same 5 presets as Dither)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    DitherColorPreset.entries.forEach { preset ->
-                        val active = customization.blobColor == preset
-                        val swatch = Color(preset.hex)
-                        Row(
-                            modifier = Modifier
-                                .height(28.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (active) K1000WarmAmber else Color.Transparent)
-                                .clickable(role = Role.Button) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onUpdate { it.copy(blobColor = preset) }
-                                }
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(swatch)
-                                    .border(0.6.dp, Color.Black.copy(alpha = 0.5f), CircleShape),
-                            )
-                            Text(
-                                text = preset.label,
-                                color = if (active) K1000OnWarmAmber else K1000MutedInk,
-                                fontSize = 9.sp,
-                                fontFamily = JetBrainsMono,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                }
-                EffectTuneSliderRow(
-                    label = "BLOBS",
-                    valueText = "${customization.blobCount}",
-                    value = customization.blobCount.toFloat(),
-                    range = 2f..24f,
-                    onChange = { v ->
-                        val count = v.roundToInt().coerceIn(2, 24)
-                        onUpdate { it.copy(blobCount = count) }
-                    },
-                )
-                EffectTuneSliderRow(
-                    label = "SENSITIVITY",
                     valueText = "${(customization.secondaryParam * 100f).roundToInt()}%",
                     value = customization.secondaryParam,
                     range = 0f..1f,

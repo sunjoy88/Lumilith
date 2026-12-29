@@ -52,14 +52,16 @@ struct LookParams {
     float filmMonoMix[3] = {0.f, 0.f, 0.f};
     float filmLutStrength = 1.0f;
     bool  bakeFilmInVideo = true;
-    int   effectMode = 0;        // 0 = none, 1 = stipple dither, 2 = vibrant ASCII, 3 = blob tracking, 4 = Rutt-Etra
+    int   effectMode = 0;        // 0 = none, 1 = stipple dither, 2 = vibrant ASCII, 3 = unused (retired), 4 = Rutt-Etra
     float effectScale = 1.0f;    // dot pitch / cell size / Rutt-Etra relief (0..1)
     float effectContrast = 0.78f; // high-contrast black crush / sensitivity (0..1)
-    float effectTint[3] = {0.98f, 0.98f, 0.96f}; // ink/overlay/phosphor RGB
+    float effectTint[3] = {0.98f, 0.98f, 0.96f}; // ink/phosphor RGB
     int   effectVariant = 0;   // ASCII: 0 = symbols ramp, 1 = binary 0/1
     int   effectColorMode = 0; // ASCII: 0 = color, 1 = mono; Rutt-Etra: 0 = mono, 1 = color
-    int   blobMaxCount = 10;   // Blob Tracking: max tracked salient regions (2..24)
     int   ruttEtraLines = 112; // Rutt-Etra: instanced scanline count (64..160)
+    float dofBlur = 0.0f;      // Simulated shallow-DOF blur strength on fixed-aperture lenses (0..1)
+    float focusX = 0.5f;       // Normalized focus anchor X (0..1, sensor UV space)
+    float focusY = 0.5f;       // Normalized focus anchor Y (0..1, sensor UV space)
     float digitalZoom = 1.0f;
     float cropAspect = 0.0f; // 0 = full open-gate sensor; >0 = target long-edge/short-edge aspect ratio
     int   previewRotDeg = 0;

@@ -38,8 +38,6 @@ fun MovesDeck(
 ) {
     val sensors by viewModel.engine.sensors.collectAsState()
     val settings by viewModel.engine.settings.collectAsState()
-    val focusA by viewModel.focusA.collectAsState()
-    val focusB by viewModel.focusB.collectAsState()
     val selectedSensor = sensors.find { it.id == settings.sensorId } ?: sensors.firstOrNull()
     val moves = viewModel.proMoves
 
@@ -52,25 +50,6 @@ fun MovesDeck(
             Modifier.fillMaxWidth()
         },
     ) {
-    // --- FOCUS PULL --------------------------------------------------------
-    SectionLabel("Focus pull")
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        ActionButton(text = "SET A", onClick = { viewModel.markFocusA() })
-        MonoText(focusA?.let { "%.2f".format(it) } ?: "—", modifier = Modifier.padding(start = 8.dp), color = TextDim)
-        ActionButton(text = "SET B", onClick = { viewModel.markFocusB() }, modifier = Modifier.padding(start = 16.dp))
-        MonoText(focusB?.let { "%.2f".format(it) } ?: "—", modifier = Modifier.padding(start = 8.dp), color = TextDim)
-    }
-    LabeledSlider(
-        label = "DURATION ${"%.1f".format(moves.pullDurationS)}s",
-        value = moves.pullDurationS, valueRange = 0.5f..10.0f,
-        onValueChange = { moves.pullDurationS = it }
-    )
-    ActionButton(
-        text = "RUN PULL", enabled = focusA != null && focusB != null,
-        onClick = { viewModel.runFocusPull((moves.pullDurationS * 1000).toLong()) },
-        modifier = Modifier.fillMaxWidth()
-    )
-
     // --- DOLLY ZOOM --------------------------------------------------------
     SectionLabel("Dolly zoom")
     val savedDolly by viewModel.dollyConfig.collectAsState()

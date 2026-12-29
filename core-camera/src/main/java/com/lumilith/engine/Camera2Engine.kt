@@ -225,6 +225,8 @@ class Camera2Engine @Inject constructor(
     @Volatile private var afLockedRequested: Boolean = false
     @Volatile private var activeAfRegion: MeteringRectangle? = null
     @Volatile private var lastObservedFocusDiopters: Float = -1f
+    @Volatile private var virtualFocusX: Float = 0.5f
+    @Volatile private var virtualFocusY: Float = 0.5f
     private var afTimeoutJob: Job? = null
     private var afAutoReturnJob: Job? = null
     private val afGeneration = AtomicLong(0)
@@ -1773,7 +1775,11 @@ class Camera2Engine @Inject constructor(
                     afAutoReturnJob?.cancel(); afAutoReturnJob = null
                     afLockedRequested = applied.focusDiopters >= 0f
                     manualAfOverrideMode = false
-                    if (needsRestart) activeAfRegion = null
+                    if (needsRestart) {
+                        activeAfRegion = null
+                        virtualFocusX = 0.5f
+                        virtualFocusY = 0.5f
+                    }
                     _focusState.value = if (applied.focusDiopters >= 0f && !needsRestart) {
                         _focusState.value.copy(
                             status = AfPointStatus.LOCKED,
@@ -1964,13 +1970,12 @@ class Camera2Engine @Inject constructor(
 
     // --- V3: ramps -------------------------------------------------------
 
-    override fun startFocusPull(fromDiopters: Float, toDiopters: Float, durationMs: Long) {
-        runRamp(durationMs) { t ->
-            dynFocus = fromDiopters + (toDiopters - fromDiopters) * smooth(t)
-        } onDone {
-            dynFocus = null
-            _settings.value = _settings.value.copy(focusDiopters = toDiopters)
-        }
+    override fun setVirtualDof(blurStrength: Float, focusX: Float, focusY: Float) {
+        NativePipeline.setVirtualDof(
+            strength = blurStrength.coerceIn(0f, 1f),
+            focusX = focusX.coerceIn(0f, 1f),
+            focusY = focusY.coerceIn(0f, 1f),
+        )
     }
 
     override fun startExposureRamp(toIso: Int, toShutterNs: Long, durationMs: Long) {
@@ -2440,6 +2445,8 @@ class Camera2Engine @Inject constructor(
                     focusDiopters = -1f,
                 )
             }
+            virtualFocusX = sensorNorm.x.coerceIn(0f, 1f)
+            virtualFocusY = sensorNorm.y.coerceIn(0f, 1f)
             pushFilmLookIfPresent(pushLut = false)
             _focusState.value = FocusPointState(
                 normX = normX.coerceIn(0f, 1f),
@@ -2517,6 +2524,9 @@ class Camera2Engine @Inject constructor(
                 if (gen != afGeneration.get() || afLockedRequested) return@launch
                 manualAfOverrideMode = false
                 activeAfRegion = null
+                virtualFocusX = 0.5f
+                virtualFocusY = 0.5f
+                pushVirtualDofToNative()
                 _focusState.value = _focusState.value.copy(
                     status = AfPointStatus.CONTINUOUS,
                     locked = false,
@@ -2561,6 +2571,8 @@ class Camera2Engine @Inject constructor(
             afLockedRequested = false
             manualAfOverrideMode = false
             activeAfRegion = null
+            virtualFocusX = 0.5f
+            virtualFocusY = 0.5f
             dynFocus = null
             if (_settings.value.focusDiopters >= 0f) {
                 _settings.value = _settings.value.copy(
@@ -2670,7 +2682,6 @@ class Camera2Engine @Inject constructor(
                 effectTintB = params.effectTintB,
                 effectVariant = params.effectVariant,
                 effectColorMode = params.effectColorMode,
-                blobMaxCount = params.blobMaxCount,
                 ruttEtraLines = params.ruttEtraLines,
             )
             if (pushLut) {
@@ -2681,7 +2692,31 @@ class Camera2Engine @Inject constructor(
                 }
             }
         }
+        pushVirtualDofToNative()
         pushColorMatrix()
+    }
+
+    private fun pushVirtualDofToNative() {
+        val cfg = _settings.value
+        val sensor = activeSensor
+        val hasVariable = (sensor?.availableApertures?.size ?: 0) > 1
+        val reqF = cfg.exposure.aperture
+        val blur = if (hasVariable || reqF <= 0f || cfg.colorPipelineMode != ColorPipelineMode.FILM_STOCK) {
+            0f
+        } else {
+            // Smooth optical aperture curve: wide virtual f-stops add creamy radial bokeh around focus point.
+            when {
+                reqF <= 1.45f -> 1.00f
+                reqF <= 1.65f -> 0.84f
+                reqF <= 1.85f -> 0.68f
+                reqF <= 2.10f -> 0.52f
+                reqF <= 2.50f -> 0.36f
+                reqF <= 2.90f -> 0.22f
+                reqF <= 4.10f -> 0.11f
+                else -> 0f
+            }
+        }
+        NativePipeline.setVirtualDof(blur, virtualFocusX, virtualFocusY)
     }
 
     override suspend fun capturePhoto(

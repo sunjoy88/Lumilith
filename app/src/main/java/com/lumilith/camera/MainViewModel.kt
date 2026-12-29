@@ -104,7 +104,6 @@ enum class CameraToolFeature(val label: String) {
     NONE("Off"),
     DOLLY_ZOOM("Dolly Zoom"),
     DOUBLE_EXPOSURE("Double Exposure"),
-    FOCUS_PULL("A/B Focus Pull"),
     SELF_TIMER("Self-Timer"),
 }
 
@@ -113,8 +112,6 @@ enum class CameraToolFeature(val label: String) {
  * they survive the panel being closed and reopened (was lost `remember` state).
  */
 class ProMovesUiState {
-    var pullDurationS by mutableFloatStateOf(3.5f)
-
     var zoomFrom by mutableFloatStateOf(1.0f)
     var zoomTo by mutableFloatStateOf(2.0f)
     var zoomDurationS by mutableFloatStateOf(3.5f)
@@ -215,6 +212,15 @@ class MainViewModel @Inject constructor(
     }
 
     fun setActiveCameraFeature(feature: CameraToolFeature) {
+        val isCine = engine.settings.value.captureMode == CaptureMode.VIDEO
+        if (feature == CameraToolFeature.DOLLY_ZOOM && !isCine) {
+            uiMessage.value = "Dolly Zoom is available in Video mode"
+            return
+        }
+        if (feature == CameraToolFeature.DOUBLE_EXPOSURE && isCine) {
+            uiMessage.value = "Double Exposure is available in Photo mode"
+            return
+        }
         val next = if (activeCameraFeature.value == feature) CameraToolFeature.NONE else feature
         if (next != CameraToolFeature.SELF_TIMER) {
             cancelSelfTimer()
@@ -225,11 +231,6 @@ class MainViewModel @Inject constructor(
                 if (!doubleExposure.value.enabled) {
                     doubleExposure.value = doubleExposure.value.copy(enabled = true)
                     uiMessage.value = "Double Exposure ON — shoot Frame 1"
-                }
-            }
-            CameraToolFeature.FOCUS_PULL -> {
-                if (focusA.value == null && focusB.value == null) {
-                    uiMessage.value = "Focus Pull ready — mark A and B"
                 }
             }
             CameraToolFeature.DOLLY_ZOOM -> {
@@ -367,10 +368,6 @@ class MainViewModel @Inject constructor(
     val lutNames = MutableStateFlow<List<String>>(emptyList())
     val sequences = MutableStateFlow<List<Sequence>>(emptyList())
 
-    /** A/B focus marks for programmable pulls (diopters). */
-    val focusA = MutableStateFlow<Float?>(null)
-    val focusB = MutableStateFlow<Float?>(null)
-
     /** Hoisted MOVE panel state: survives the panel closing/reopening. */
     val proMoves = ProMovesUiState().apply {
         val cfg = dollyConfig.value
@@ -473,6 +470,13 @@ class MainViewModel @Inject constructor(
                         scopeConfig.value = next
                         engine.setScopeConfig(next)
                         if (next.waveform) startWaveformPolling() else stopWaveformPolling()
+                    }
+                    // Auto-dismiss mode-exclusive tools when switching between PHOTO and VIDEO.
+                    val activeTool = activeCameraFeature.value
+                    if (mode == CaptureMode.VIDEO && activeTool == CameraToolFeature.DOUBLE_EXPOSURE) {
+                        activeCameraFeature.value = CameraToolFeature.NONE
+                    } else if (mode == CaptureMode.PHOTO && activeTool == CameraToolFeature.DOLLY_ZOOM) {
+                        activeCameraFeature.value = CameraToolFeature.NONE
                     }
                 }
             }
@@ -1101,34 +1105,40 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    /** Select physical lens aperture on variable-aperture rear sensors; null/0f uses lens default. */
+    /** Select physical lens aperture on variable-aperture sensors, or virtual DOF f-stop on fixed lenses; null/0f resets to native. */
     fun setApertureFromDial(aperture: Float?, commit: Boolean) {
         isoDialJob?.cancel()
         val cur = engine.settings.value
         val activeSensor = engine.sensors.value.find { it.id == cur.sensorId } ?: engine.sensors.value.firstOrNull()
-        val stops = activeSensor?.availableApertures.orEmpty()
-        if (stops.size <= 1) return
+        val hwStops = activeSensor?.availableApertures.orEmpty()
+        val hasVariableHw = hwStops.size > 1
+        val stops = if (hasVariableHw) hwStops else VIRTUAL_APERTURE_STOPS
         val chosen = if (aperture == null || aperture <= 0f) {
             0f
         } else {
             stops.minByOrNull { kotlin.math.abs(it - aperture) } ?: stops.first()
         }
-        val inheritedIso = if (cur.exposure.auto && engine.liveExposure.value.iso > 0) {
-            engine.liveExposure.value.iso
+        val nextExp = if (hasVariableHw) {
+            val inheritedIso = if (cur.exposure.auto && engine.liveExposure.value.iso > 0) {
+                engine.liveExposure.value.iso
+            } else {
+                cur.exposure.iso
+            }
+            val inheritedShutter = if (cur.exposure.auto && engine.liveExposure.value.shutterNs > 0L) {
+                engine.liveExposure.value.shutterNs
+            } else {
+                cur.exposure.shutterNs
+            }
+            cur.exposure.copy(
+                auto = false,
+                iso = if (activeSensor != null) inheritedIso.coerceIn(activeSensor.isoMin, activeSensor.isoMax) else inheritedIso,
+                shutterNs = inheritedShutter,
+                aperture = chosen,
+            )
         } else {
-            cur.exposure.iso
+            // Fixed-aperture virtual DOF leaves ISO/shutter auto exposure undisturbed.
+            cur.exposure.copy(aperture = chosen)
         }
-        val inheritedShutter = if (cur.exposure.auto && engine.liveExposure.value.shutterNs > 0L) {
-            engine.liveExposure.value.shutterNs
-        } else {
-            cur.exposure.shutterNs
-        }
-        val nextExp = cur.exposure.copy(
-            auto = false,
-            iso = if (activeSensor != null) inheritedIso.coerceIn(activeSensor.isoMin, activeSensor.isoMax) else inheritedIso,
-            shutterNs = inheritedShutter,
-            aperture = chosen,
-        )
         val next = cur.copy(exposure = nextExp)
         isoDialJob = viewModelScope.launch {
             engine.applySettings(next)
@@ -1553,8 +1563,13 @@ class MainViewModel @Inject constructor(
         if (waveformJob?.isActive == true) return
         waveformJob = viewModelScope.launch {
             while (true) {
-                engine.getWaveform()?.let { waveform.value = it }
-                delay(100)
+                val phase = engine.state.value.phase
+                if (phase == EnginePhase.STREAMING || phase == EnginePhase.RECORDING) {
+                    engine.getWaveform()?.let { waveform.value = it }
+                    delay(100)
+                } else {
+                    delay(500)
+                }
             }
         }
     }
@@ -1622,22 +1637,7 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    // --- V3: focus pulls & ramps ------------------------------------------
-
-    fun markFocusA() { focusA.value = currentFocusOrZero() }
-    fun markFocusB() { focusB.value = currentFocusOrZero() }
-
-    private fun currentFocusOrZero(): Float {
-        val f = engine.settings.value.focusDiopters
-        return if (f >= 0f) f else 0f
-    }
-
-    fun runFocusPull(durationMs: Long) {
-        val a = focusA.value ?: return
-        val b = focusB.value ?: return
-        engine.startFocusPull(a, b, durationMs)
-        uiMessage.value = "Focus pull ${"%.2f".format(a)} → ${"%.2f".format(b)} over ${durationMs / 1000f}s"
-    }
+    // --- V3: ramps ---------------------------------------------------------
 
     fun runExposureRamp(toIso: Int, toShutterNs: Long, durationMs: Long) =
         engine.startExposureRamp(toIso, toShutterNs, durationMs)
@@ -2443,5 +2443,9 @@ class MainViewModel @Inject constructor(
         val file = File(dir, name)
         if (file.parentFile?.canonicalFile != dir.canonicalFile) return null
         return if (file.exists()) file else null
+    }
+
+    companion object {
+        val VIRTUAL_APERTURE_STOPS: List<Float> = listOf(1.4f, 1.6f, 1.8f, 2.0f, 2.4f, 2.8f, 4.0f, 5.6f, 8.0f, 11.0f, 16.0f)
     }
 }

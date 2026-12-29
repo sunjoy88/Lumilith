@@ -85,7 +85,7 @@ data class ExposureSettings(
     /** 0 = derive shutter from [shutterAngle] and fps; else explicit ns. */
     val shutterNs: Long = 0L,
     val shutterAngle: Float = 180f,
-    /** 0f = lens default / auto; > 0f = requested hardware f-stop (variable-aperture sensors). */
+    /** 0f = native lens default / auto; > 0f = hardware f-stop (variable-aperture) or virtual DOF f-stop (fixed lenses). */
     val aperture: Float = 0f,
 ) {
     fun effectiveShutterNs(fps: Int): Long =
@@ -233,16 +233,12 @@ data class EffectCustomization(
     val ditherDotScale: Float = 1.0f,
     /** Black-point crush & highlight stipple contrast (0.0..1.0, default high 0.78). */
     val ditherContrast: Float = 0.78f,
-    /** Secondary tuning parameter: ASCII glyph scale or Blob tracking sensitivity (0.0..1.0). */
+    /** Secondary tuning parameter: ASCII glyph scale (0.0..1.0). */
     val secondaryParam: Float = 0.5f,
     /** ASCII character set: 10-symbol density ramp or 0/1 binary glyphs. */
     val asciiGlyphMode: AsciiGlyphMode = AsciiGlyphMode.SYMBOLS,
     /** ASCII color mode: true-to-life boosted color or monochrome ink preset. */
     val asciiColorMode: AsciiColorMode = AsciiColorMode.COLOR,
-    /** Tracking box, center dot, label, and dashed line color for Blob Tracking. */
-    val blobColor: DitherColorPreset = DitherColorPreset.WHITE,
-    /** Maximum number of simultaneous salient blobs tracked (2..24). */
-    val blobCount: Int = 10,
     /** Rutt-Etra colour rendering mode: single phosphor vs. full-scene chroma phosphor. */
     val ruttEtraColorMode: RuttEtraColorMode = RuttEtraColorMode.MONOTONE,
     /** Active Rutt-Etra monotone phosphor preset (or CUSTOM using [ruttEtraCustomHue]). */

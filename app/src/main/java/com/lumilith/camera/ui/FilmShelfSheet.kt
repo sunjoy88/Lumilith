@@ -992,7 +992,6 @@ fun FilmShelfSheet(
                                                         } else {
                                                             if (isCentered) K1000GoldenYellow else K1000EngravedWhite
                                                         }
-                                                        "fx_blob" -> Color(settings.effectCustomization.blobColor.hex)
                                                         "fx_rutt_etra" -> if (settings.effectCustomization.ruttEtraColorMode == com.lumilith.domain.RuttEtraColorMode.MONOTONE) {
                                                             Color(settings.effectCustomization.resolvedRuttEtraHex())
                                                         } else {
@@ -1637,32 +1636,33 @@ private fun FilmDetailsBottomSheet(
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 2-Column Technical Metadata Grid (matching FIlm_Details_1d9904ee.png)
+        val isEffectEntry = entry is ShelfEntry.Stock && entry.stock.group.equals("EFFECTS", ignoreCase = true)
+        // 2-Column Technical Metadata Grid (tailored for GPU FX vs. Film Emulsions)
         androidx.compose.foundation.layout.Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             DetailMetaRow(
-                leftLabel = "MANUFACTURER",
+                leftLabel = if (isEffectEntry) "ENGINE" else "MANUFACTURER",
                 leftValue = meta.manufacturer,
-                rightLabel = "COLOR PROFILE",
+                rightLabel = if (isEffectEntry) "COLOR MODES" else "COLOR PROFILE",
                 rightValue = meta.colorProfile,
             )
             DetailMetaRow(
-                leftLabel = "GRAIN",
+                leftLabel = if (isEffectEntry) "RENDERER" else "GRAIN",
                 leftValue = meta.grain,
-                rightLabel = "HALATION",
+                rightLabel = if (isEffectEntry) "RAW DNG" else "HALATION",
                 rightValue = meta.halation,
             )
             DetailMetaRow(
-                leftLabel = "FILM CONTRAST",
+                leftLabel = if (isEffectEntry) "RESPONSE" else "FILM CONTRAST",
                 leftValue = meta.contrast,
-                rightLabel = "CHEMICAL PROCESS",
+                rightLabel = if (isEffectEntry) "PIPELINE" else "CHEMICAL PROCESS",
                 rightValue = meta.chemicalProcess,
             )
             DetailMetaRow(
-                leftLabel = "YEAR OF RELEASE",
+                leftLabel = if (isEffectEntry) "TECHNIQUE" else "YEAR OF RELEASE",
                 leftValue = meta.yearOfRelease,
-                rightLabel = "COUNTRY OF ORIGIN",
+                rightLabel = if (isEffectEntry) "CONTROLS" else "COUNTRY OF ORIGIN",
                 rightValue = meta.countryOfOrigin,
             )
         }
@@ -1688,7 +1688,7 @@ private fun FilmDetailsBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 androidx.compose.material3.Text(
-                    text = "BEST LIGHTING & SETTING",
+                    text = if (isEffectEntry) "BEST LIGHTING & SUBJECTS" else "BEST LIGHTING & SETTING",
                     color = K1000GoldenYellow,
                     fontSize = 10.sp,
                     fontFamily = JetBrainsMono,
@@ -1707,12 +1707,12 @@ private fun FilmDetailsBottomSheet(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // EMULSION NOTES
+        // EMULSION NOTES / EFFECT NOTES & CONTROLS
         androidx.compose.foundation.layout.Column(
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             androidx.compose.material3.Text(
-                text = "EMULSION NOTES",
+                text = if (isEffectEntry) "HOW IT WORKS & CUSTOMIZATION" else "EMULSION NOTES",
                 color = Color(0xFF9EA4AD),
                 fontSize = 10.sp,
                 fontFamily = JetBrainsMono,

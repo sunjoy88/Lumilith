@@ -443,77 +443,82 @@ class PreferencesBackupRepository @Inject constructor(
     private fun writeViaMediaStore(bytes: ByteArray): WriteResult {
         val resolver = context.contentResolver
         val collection = mediaStoreCollection()
-        val existingOwnedUri = findMediaStoreUri(RELATIVE_PATH, BACKUP_FILE_NAME, ownedOnly = true)
+        val candidateNames = arrayOf(BACKUP_FILE_NAME, FALLBACK_BACKUP_FILE_NAME)
 
-        var insertedNew = false
-        var targetUri: Uri? = existingOwnedUri
         var lastInsertError: Throwable? = null
+        var unownedBlocker = false
 
-        if (targetUri == null) {
-            // Try standard JSON MIME first, then text/plain for OEM MediaStore variants that reject JSON.
-            val mimeCandidates = arrayOf("application/json", "text/plain")
-            for (mime in mimeCandidates) {
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_FILE_NAME)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, RELATIVE_PATH)
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+        for (fileName in candidateNames) {
+            var insertedNew = false
+            var targetUri: Uri? = findMediaStoreUri(RELATIVE_PATH, fileName, ownedOnly = true)
+
+            if (targetUri == null) {
+                val unownedExists = findMediaStoreUri(RELATIVE_PATH, fileName, ownedOnly = false) != null
+                if (unownedExists) {
+                    unownedBlocker = true
+                    continue
                 }
-                try {
-                    val inserted = resolver.insert(collection, values)
-                    if (inserted != null) {
-                        targetUri = inserted
-                        insertedNew = true
-                        break
+                val mimeCandidates = arrayOf("application/json", "text/plain")
+                for (mime in mimeCandidates) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, RELATIVE_PATH)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        }
                     }
-                } catch (t: Throwable) {
-                    lastInsertError = t
+                    try {
+                        val inserted = resolver.insert(collection, values)
+                        if (inserted != null) {
+                            targetUri = inserted
+                            insertedNew = true
+                            break
+                        }
+                    } catch (t: Throwable) {
+                        lastInsertError = t
+                    }
                 }
             }
+
+            if (targetUri == null) continue
+
+            try {
+                val outStream = runCatching { resolver.openOutputStream(targetUri, "wt") }.getOrNull()
+                    ?: resolver.openOutputStream(targetUri, "w")
+                    ?: throw IllegalStateException("openOutputStream returned null")
+                outStream.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                }
+                if (insertedNew && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    resolver.update(targetUri, done, null, null)
+                }
+                return WriteResult.Success("$RELATIVE_PATH$fileName")
+            } catch (se: SecurityException) {
+                if (insertedNew) {
+                    runCatching { resolver.delete(targetUri, null, null) }
+                }
+                unownedBlocker = true
+                lastInsertError = se
+            } catch (t: Throwable) {
+                if (insertedNew) {
+                    runCatching { resolver.delete(targetUri, null, null) }
+                }
+                lastInsertError = t
+            }
         }
 
-        if (targetUri == null) {
-            val unownedExists = findMediaStoreUri(RELATIVE_PATH, BACKUP_FILE_NAME, ownedOnly = false) != null
-            if (unownedExists) {
-                return WriteResult.Failure(
-                    reason = "Existing $BACKUP_FILE_NAME in $RELATIVE_PATH is owned by a previous install. Tap Choose Folder to save there.",
-                    needsPermission = true,
-                )
-            }
-            val detail = lastInsertError?.let { "${it.javaClass.simpleName}: ${it.message ?: "insert rejected"}" }
-                ?: "MediaStore returned null URI for $RELATIVE_PATH_LABEL"
-            return WriteResult.Failure(reason = "MediaStore write blocked ($detail). Tap Choose Folder to pick a writable directory.")
-        }
-
-        return try {
-            val outStream = runCatching { resolver.openOutputStream(targetUri, "wt") }.getOrNull()
-                ?: resolver.openOutputStream(targetUri, "w")
-                ?: throw IllegalStateException("openOutputStream returned null")
-            outStream.use { out ->
-                out.write(bytes)
-                out.flush()
-            }
-            if (insertedNew) {
-                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                resolver.update(targetUri, done, null, null)
-            }
-            WriteResult.Success(RELATIVE_PATH_LABEL)
-        } catch (se: SecurityException) {
-            if (insertedNew) {
-                runCatching { resolver.delete(targetUri, null, null) }
-            }
-            WriteResult.Failure(
-                reason = "Scoped storage denied write (SecurityException: ${se.message ?: "no ownership"}). Tap Choose Folder to pick a writable directory.",
+        if (unownedBlocker) {
+            return WriteResult.Failure(
+                reason = "Scoped storage blocked overwrite in $RELATIVE_PATH. Android Auto Backup still protects your settings; tap Choose Folder if you want a custom external mirror.",
                 needsPermission = true,
             )
-        } catch (t: Throwable) {
-            if (insertedNew) {
-                runCatching { resolver.delete(targetUri, null, null) }
-            }
-            WriteResult.Failure(
-                reason = "Write to $RELATIVE_PATH_LABEL failed (${t.javaClass.simpleName}: ${t.message ?: "unknown error"}). Tap Choose Folder to pick a writable directory.",
-            )
         }
+        val detail = lastInsertError?.let { "${it.javaClass.simpleName}: ${it.message ?: "insert rejected"}" }
+            ?: "MediaStore returned null URI for $RELATIVE_PATH_LABEL"
+        return WriteResult.Failure(reason = "MediaStore write blocked ($detail). Tap Choose Folder to pick a writable directory.")
     }
 
     private fun findMediaStoreUri(
@@ -556,25 +561,56 @@ class PreferencesBackupRepository @Inject constructor(
         }
     }.getOrNull()
 
-    private fun readViaMediaStore(relativePath: String, fileName: String = BACKUP_FILE_NAME): BackupReadResult = try {
-        val label = "$relativePath$fileName"
-        val uri = findMediaStoreUri(relativePath, fileName, ownedOnly = true)
-            ?: findMediaStoreUri(relativePath, fileName, ownedOnly = false)
-            ?: return BackupReadResult.NotFound("No config found in $label")
-        val text = context.contentResolver.openInputStream(uri)?.use { stream ->
-            stream.bufferedReader(Charsets.UTF_8).readText()
-        } ?: return BackupReadResult.NeedsPermission(
-            "Android scoped storage requires selecting $fileName after reinstall.",
-        )
-        val parsed = parseBackupJson(text, source = label)
-            ?: return BackupReadResult.Error("Backup file in $label could not be parsed.")
-        BackupReadResult.Found(parsed)
-    } catch (_: SecurityException) {
-        BackupReadResult.NeedsPermission(
-            "Android scoped storage blocked automatic read. Tap Restore / Retry to select $fileName.",
-        )
-    } catch (t: Throwable) {
-        BackupReadResult.Error("Could not read $relativePath$fileName: ${t.javaClass.simpleName}: ${t.message ?: "unknown error"}")
+    private fun readViaMediaStore(relativePath: String, fileName: String = BACKUP_FILE_NAME): BackupReadResult {
+        val namesToTry = if (fileName == BACKUP_FILE_NAME) {
+            listOf(BACKUP_FILE_NAME, FALLBACK_BACKUP_FILE_NAME)
+        } else {
+            listOf(fileName)
+        }
+        var sawUnownedSecurity = false
+        var lastError: BackupReadResult? = null
+        var bestSnapshot: PreferencesBackupSnapshot? = null
+
+        for (candidate in namesToTry) {
+            val label = "$relativePath$candidate"
+            val uris = listOfNotNull(
+                findMediaStoreUri(relativePath, candidate, ownedOnly = true),
+                findMediaStoreUri(relativePath, candidate, ownedOnly = false),
+            ).distinct()
+            for (uri in uris) {
+                try {
+                    val text = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        stream.bufferedReader(Charsets.UTF_8).readText()
+                    }
+                    if (text == null) {
+                        sawUnownedSecurity = true
+                        continue
+                    }
+                    val parsed = parseBackupJson(text, source = label)
+                    if (parsed != null) {
+                        if (bestSnapshot == null || parsed.updatedAtEpochMs > bestSnapshot.updatedAtEpochMs) {
+                            bestSnapshot = parsed
+                        }
+                    } else if (lastError == null) {
+                        lastError = BackupReadResult.Error("Backup file in $label could not be parsed.")
+                    }
+                } catch (_: SecurityException) {
+                    sawUnownedSecurity = true
+                } catch (t: Throwable) {
+                    lastError = BackupReadResult.Error(
+                        "Could not read $label: ${t.javaClass.simpleName}: ${t.message ?: "unknown error"}",
+                    )
+                }
+            }
+        }
+
+        if (bestSnapshot != null) return BackupReadResult.Found(bestSnapshot)
+        if (sawUnownedSecurity) {
+            return BackupReadResult.NeedsPermission(
+                "Android scoped storage blocked automatic read after reinstall. Tap Restore / Retry to select $fileName.",
+            )
+        }
+        return lastError ?: BackupReadResult.NotFound("No config found in $relativePath$fileName")
     }
 
     private fun directBackupFile(): File {
@@ -634,6 +670,7 @@ class PreferencesBackupRepository @Inject constructor(
     companion object {
         const val SCHEMA_VERSION = 1
         const val BACKUP_FILE_NAME = "lumilith_preferences.json"
+        private const val FALLBACK_BACKUP_FILE_NAME = "lumilith_preferences_latest.json"
         const val RELATIVE_PATH = "Documents/Lumilith/Preferences/"
         const val RELATIVE_PATH_LABEL = "Documents/Lumilith/Preferences/$BACKUP_FILE_NAME"
         private const val BACKUP_PREFS_NAME = "lumilith_backup_prefs"

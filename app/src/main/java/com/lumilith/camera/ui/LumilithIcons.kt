@@ -1034,20 +1034,6 @@ object LumilithIcons {
         }
     }
 
-    /** Lucide `<Crosshair />` — A/B focus pull mark & rack icon */
-    val FocusTarget: ImageVector by lazy {
-        strokeIcon("FocusTarget") {
-            strokePath {
-                circle(12f, 12f, 7f)
-                moveTo(12f, 2f); lineTo(12f, 6f)
-                moveTo(12f, 18f); lineTo(12f, 22f)
-                moveTo(2f, 12f); lineTo(6f, 12f)
-                moveTo(18f, 12f); lineTo(22f, 12f)
-                circle(12f, 12f, 1.5f)
-            }
-        }
-    }
-
     /** Dolly zoom perspective-shift icon (frame with opposing diagonal zoom chevrons) */
     val DollyZoom: ImageVector by lazy {
         strokeIcon("DollyZoom") {

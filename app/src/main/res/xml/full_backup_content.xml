@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="file" path="settings.json" />
+    <include domain="file" path="film_prefs.json" />
+    <include domain="file" path="presets/" />
+    <include domain="file" path="luts/" />
+    <include domain="sharedpref" path="lumilith_backup_prefs.xml" />
+    <exclude domain="file" path="gallery_index.json" />
+    <exclude domain="file" path="last_crash.json" />
+</full-backup-content>

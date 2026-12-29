@@ -156,13 +156,13 @@ data class FilmLookParams(
     val cropAspect: Float = 0f,
     val dateStampText: String = "",
     val warmBias: Float = 0f,
-    /** Real-time GPU effect shader mode: 0 = none, 1 = stipple dither, 2 = vibrant ASCII, 3 = blob tracking, 4 = Rutt-Etra. */
+    /** Real-time GPU effect shader mode: 0 = none, 1 = stipple dither, 2 = vibrant ASCII, 4 = Rutt-Etra. */
     val effectMode: Int = 0,
     /** Dot pitch / cell scale / Rutt-Etra relief multiplier. */
     val effectScale: Float = 1.0f,
     /** High-contrast threshold / sensitivity tuning (0.0..1.0). */
     val effectContrast: Float = 0.78f,
-    /** Monochrome ink tint RGB for Dither, ASCII monochrome, Blob Tracking, and Rutt-Etra phosphor. */
+    /** Monochrome ink tint RGB for Dither, ASCII monochrome, and Rutt-Etra phosphor. */
     val effectTintR: Float = 0.98f,
     val effectTintG: Float = 0.98f,
     val effectTintB: Float = 0.96f,
@@ -170,8 +170,6 @@ data class FilmLookParams(
     val effectVariant: Int = 0,
     /** Color mode (ASCII: 0 = true color, 1 = monochrome; Rutt-Etra: 0 = monochrome, 1 = color). */
     val effectColorMode: Int = 0,
-    /** Maximum tracked blobs for Blob Tracking (2..24). */
-    val blobMaxCount: Int = 10,
     /** Horizontal scanline count for Rutt-Etra vector oscilloscope (64..160). */
     val ruttEtraLines: Int = 112,
 )

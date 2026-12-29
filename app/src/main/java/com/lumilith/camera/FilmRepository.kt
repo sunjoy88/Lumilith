@@ -179,21 +179,18 @@ class FilmRepository @Inject constructor(
         val tintR = when (effectMode) {
             1 -> fx.ditherColor.r
             2 -> fx.asciiColorMode.r
-            3 -> fx.blobColor.r
             4 -> ruttRgb.first
             else -> fx.ditherColor.r
         }
         val tintG = when (effectMode) {
             1 -> fx.ditherColor.g
             2 -> fx.asciiColorMode.g
-            3 -> fx.blobColor.g
             4 -> ruttRgb.second
             else -> fx.ditherColor.g
         }
         val tintB = when (effectMode) {
             1 -> fx.ditherColor.b
             2 -> fx.asciiColorMode.b
-            3 -> fx.blobColor.b
             4 -> ruttRgb.third
             else -> fx.ditherColor.b
         }
@@ -242,7 +239,6 @@ class FilmRepository @Inject constructor(
             effectTintB = tintB,
             effectVariant = effectVariant,
             effectColorMode = effectColorMode,
-            blobMaxCount = fx.blobCount.coerceIn(2, 24),
             ruttEtraLines = fx.ruttEtraLineCount.coerceIn(64, 160),
         )
     }
@@ -335,13 +331,11 @@ class FilmRepository @Inject constructor(
     companion object {
         const val EFFECT_KEY_DITHER = "fx_dither"
         const val EFFECT_KEY_ASCII = "fx_ascii"
-        const val EFFECT_KEY_BLOB = "fx_blob"
         const val EFFECT_KEY_RUTT_ETRA = "fx_rutt_etra"
 
         fun effectModeForKey(key: String?): Int = when (key) {
             EFFECT_KEY_DITHER -> 1
             EFFECT_KEY_ASCII -> 2
-            EFFECT_KEY_BLOB -> 3
             EFFECT_KEY_RUTT_ETRA -> 4
             else -> 0
         }
@@ -421,44 +415,6 @@ class FilmRepository @Inject constructor(
                     textHex = "#F8FAFC",
                     numHex = "#38BDF8",
                     numText = "@#%",
-                ),
-            ),
-            FilmStock(
-                index = 1003,
-                key = EFFECT_KEY_BLOB,
-                brand = "FX",
-                name = "Blob Track",
-                fullName = "Blob Tracking",
-                process = "FX",
-                kind = "GPU",
-                group = "EFFECTS",
-                desc = "1px target boxes, coordinate labels, and dashed plexus lines over the untouched camera feed.",
-                boxIso = 800,
-                balanceKelvin = 5500,
-                slide = false,
-                ev = 0.0f,
-                halation = 0f,
-                halThr = 0.99f,
-                halTintR = 1f,
-                halTintG = 1f,
-                halTintB = 1f,
-                grain = 0f,
-                grainSize = 1f,
-                mono = false,
-                monoMixR = 0f,
-                monoMixG = 0f,
-                monoMixB = 0f,
-                source = "lumilith",
-                state = "builtin",
-                lookHash = 0L,
-                lutFile = "",
-                badge = FilmBadge(
-                    bgHex = "#0E161D",
-                    bandHex = "#22D3EE",
-                    accentHex = "#F5A623",
-                    textHex = "#ECFEFF",
-                    numHex = "#22D3EE",
-                    numText = "CV",
                 ),
             ),
             FilmStock(

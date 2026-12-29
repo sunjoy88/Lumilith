@@ -173,8 +173,7 @@ private:
         GLint effectMode = -1;
         GLint effectScale = -1, effectContrast = -1, effectTint = -1;
         GLint effectVariant = -1, effectColorMode = -1;
-        GLint blobCount = -1, blobBoxes = -1;
-        GLint blobLinkCount = -1, blobLinks = -1;
+        GLint dofBlur = -1, focusUv = -1;
     } uComp_;
 
     struct RuttPrefilterUniforms {
@@ -231,19 +230,10 @@ private:
 
     static constexpr int kKeyW = 16;
     static constexpr int kKeyH = 12;
-    static constexpr int kMaxBlobs = 24;
-    static constexpr int kMaxBlobLinks = 32;
     GLuint keyFbo_ = 0, keyTex_ = 0;
     GLuint keyPbo_[2] = {0, 0};
     bool keyPboPrimed_[2] = {false, false};
     int keyPboIdx_ = 0;
-
-    // Smoothed salient blob boxes (cx, cy, halfW, halfH in normalized UV) & plexus links (x0, y0, x1, y1)
-    int blobCount_ = 0;
-    float blobBoxes_[kMaxBlobs * 4] = {};
-    int blobLinkCount_ = 0;
-    float blobLinks_[kMaxBlobLinks * 4] = {};
-    bool hasBlobHistory_ = false;
 
     GLuint halFboA_ = 0, halTexA_ = 0;
     GLuint halFboB_ = 0, halTexB_ = 0;
