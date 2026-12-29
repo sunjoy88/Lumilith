@@ -799,6 +799,7 @@ private fun GeneralSettingsTab(
     val context = LocalContext.current
     val updateState by viewModel.updateCheckState.collectAsState()
     val backupStatus by viewModel.backupStatus.collectAsState()
+    val backupFolderLabel by viewModel.backupFolderLabel.collectAsState()
     val favorites by viewModel.filmFavorites.collectAsState()
     var showCredits by remember { mutableStateOf(false) }
     var showReleaseNotes by remember { mutableStateOf(false) }
@@ -807,6 +808,11 @@ private fun GeneralSettingsTab(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         uri?.let { viewModel.restorePreferencesFromUri(it) }
+    }
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        uri?.let { viewModel.onBackupFolderSelected(it) }
     }
 
     val versionDisplay = remember(viewModel.appVersionName) {
@@ -975,8 +981,13 @@ private fun GeneralSettingsTab(
         }
 
         SettingsInstrumentCard(title = "PREFERENCES BACKUP & RESTORE") {
+            val activeLocation = if (backupFolderLabel.isNullOrBlank()) {
+                PreferencesBackupRepository.RELATIVE_PATH_LABEL
+            } else {
+                "$backupFolderLabel/${PreferencesBackupRepository.BACKUP_FILE_NAME}"
+            }
             LabelText(
-                text = "Auto-saves your camera settings, slate, and favorite film stocks (${favorites.size} saved) to ${PreferencesBackupRepository.RELATIVE_PATH_LABEL} and restores on upgrade or reinstall.",
+                text = "Auto-saves your camera settings, slate, and favorite film stocks (${favorites.size} saved) to $activeLocation and restores on upgrade or reinstall.",
                 color = TextDim,
                 size = 11,
                 maxLines = 4,
@@ -984,13 +995,13 @@ private fun GeneralSettingsTab(
             )
 
             val (statusLabel, statusColor, statusDetail) = when (val st = backupStatus) {
-                PreferencesBackupStatus.Idle -> Triple("AUTO-SYNC READY", K1000MutedInk, "Changes save automatically to ${PreferencesBackupRepository.RELATIVE_PATH}")
+                PreferencesBackupStatus.Idle -> Triple("AUTO-SYNC READY", K1000MutedInk, "Changes save automatically to $activeLocation")
                 PreferencesBackupStatus.Saving -> Triple("SAVING BACKUP...", K1000WarmAmber, "Writing ${PreferencesBackupRepository.BACKUP_FILE_NAME}")
-                PreferencesBackupStatus.Restoring -> Triple("RESTORING...", K1000WarmAmber, "Reading ${PreferencesBackupRepository.RELATIVE_PATH_LABEL}")
+                PreferencesBackupStatus.Restoring -> Triple("RESTORING...", K1000WarmAmber, "Reading $activeLocation")
                 is PreferencesBackupStatus.Saved -> Triple(
                     "BACKED UP",
                     LiveGreen,
-                    "Saved ${st.favoriteCount} favorites · ${PreferencesBackupRepository.formatTimestamp(st.updatedAtMs)}",
+                    "Saved ${st.favoriteCount} favorites to ${st.location} · ${PreferencesBackupRepository.formatTimestamp(st.updatedAtMs)}",
                 )
                 is PreferencesBackupStatus.Restored -> Triple(
                     "RESTORED",
@@ -1021,7 +1032,7 @@ private fun GeneralSettingsTab(
                     text = statusDetail,
                     color = TextDim,
                     size = 11,
-                    maxLines = 3,
+                    maxLines = 6,
                     uppercase = false,
                 )
             }
@@ -1058,6 +1069,25 @@ private fun GeneralSettingsTab(
                     onClick = { if (!busy) viewModel.backupPreferencesNow() },
                     modifier = Modifier.weight(1f),
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Chip(
+                    text = if (backupFolderLabel.isNullOrBlank()) "CHOOSE FOLDER" else "CHANGE FOLDER",
+                    selected = !backupFolderLabel.isNullOrBlank(),
+                    onClick = { if (!busy) folderPickerLauncher.launch(null) },
+                    modifier = Modifier.weight(1.3f),
+                )
+                if (!backupFolderLabel.isNullOrBlank()) {
+                    Chip(
+                        text = "USE DEFAULT",
+                        selected = false,
+                        onClick = { if (!busy) viewModel.clearBackupFolder() },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
 

@@ -3,9 +3,11 @@ package com.lumilith.camera
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.lumilith.domain.CaptureSettings
 import com.lumilith.domain.SlateInfo
@@ -37,7 +39,11 @@ sealed interface PreferencesBackupStatus {
     data object Idle : PreferencesBackupStatus
     data object Saving : PreferencesBackupStatus
     data object Restoring : PreferencesBackupStatus
-    data class Saved(val updatedAtMs: Long, val favoriteCount: Int) : PreferencesBackupStatus
+    data class Saved(
+        val updatedAtMs: Long,
+        val favoriteCount: Int,
+        val location: String = PreferencesBackupRepository.RELATIVE_PATH_LABEL,
+    ) : PreferencesBackupStatus
     data class Restored(val updatedAtMs: Long, val favoriteCount: Int, val source: String) : PreferencesBackupStatus
     data class NeedsPermission(val message: String) : PreferencesBackupStatus
     data class NotFound(val message: String) : PreferencesBackupStatus
@@ -51,26 +57,86 @@ sealed interface BackupReadResult {
     data class Error(val message: String) : BackupReadResult
 }
 
+private sealed interface WriteResult {
+    data class Success(val location: String) : WriteResult
+    data class Failure(val reason: String, val needsPermission: Boolean = false) : WriteResult
+}
+
 /**
  * Mirrors user preferences, slate info, and favorite/recent film stocks to
- * `Documents/Lumilith/Preferences/lumilith_preferences.json` so user setups survive
- * app upgrades and reinstalls.
- *
- * Android 11+ Scoped Storage blocks non-media MIME types (`application/json`)
- * inside `DCIM/`, whereas `Documents/` permits JSON read/write through
- * `MediaStore.Files` without extra permissions. Keeps a legacy `DCIM` read
- * fallback and explicit SAF document-picker retry for cross-install recovery.
+ * `Documents/Lumilith/Preferences/lumilith_preferences.json` (or a user-selected
+ * SAF folder) so user setups survive app upgrades and reinstalls.
  */
 @Singleton
 class PreferencesBackupRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settingsStore: SettingsStore,
 ) {
+    private val prefs by lazy {
+        context.getSharedPreferences(BACKUP_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
     private val _status = MutableStateFlow<PreferencesBackupStatus>(PreferencesBackupStatus.Idle)
     val status: StateFlow<PreferencesBackupStatus> = _status.asStateFlow()
 
+    private val _backupFolderLabel = MutableStateFlow(loadPersistedFolderLabel())
+    val backupFolderLabel: StateFlow<String?> = _backupFolderLabel.asStateFlow()
+
     fun setStatus(next: PreferencesBackupStatus) {
         _status.value = next
+    }
+
+    fun effectiveLocationLabel(): String {
+        val custom = _backupFolderLabel.value
+        return if (custom.isNullOrBlank()) RELATIVE_PATH_LABEL else "$custom/$BACKUP_FILE_NAME"
+    }
+
+    fun setBackupFolderUri(uri: Uri): String {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, flags)
+        }
+        val label = formatTreeLabel(uri)
+        prefs.edit()
+            .putString(KEY_TREE_URI, uri.toString())
+            .putString(KEY_TREE_LABEL, label)
+            .apply()
+        _backupFolderLabel.value = label
+        return label
+    }
+
+    fun clearBackupFolder() {
+        val existing = loadPersistedFolderUri()
+        if (existing != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(existing, flags)
+            }
+        }
+        prefs.edit()
+            .remove(KEY_TREE_URI)
+            .remove(KEY_TREE_LABEL)
+            .apply()
+        _backupFolderLabel.value = null
+    }
+
+    private fun loadPersistedFolderUri(): Uri? {
+        val raw = prefs.getString(KEY_TREE_URI, null)?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { Uri.parse(raw) }.getOrNull()
+    }
+
+    private fun loadPersistedFolderLabel(): String? {
+        return prefs.getString(KEY_TREE_LABEL, null)?.takeIf { it.isNotBlank() }
+    }
+
+    private fun formatTreeLabel(uri: Uri): String {
+        val raw = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            ?: uri.lastPathSegment
+            ?: "Custom folder"
+        return raw
+            .removePrefix("primary:")
+            .trim('/')
+            .ifBlank { "Custom folder" }
     }
 
     fun saveBackup(
@@ -92,12 +158,53 @@ class PreferencesBackupRepository @Inject constructor(
         ).toString(2)
 
         val bytes = payload.toByteArray(Charsets.UTF_8)
-        val savedViaMediaStore = writeViaMediaStore(bytes)
-        val saved = if (savedViaMediaStore) true else writeViaDirectFile(bytes)
-        val next = if (saved) {
-            PreferencesBackupStatus.Saved(updatedAtMs = nowMs, favoriteCount = favoriteKeys.size)
-        } else {
-            PreferencesBackupStatus.Error("Unable to write config under $RELATIVE_PATH_LABEL")
+
+        // 1. Persisted user-selected SAF folder takes top priority.
+        var safFailure: WriteResult.Failure? = null
+        val customTreeUri = loadPersistedFolderUri()
+        if (customTreeUri != null) {
+            when (val safRes = writeViaSafTree(customTreeUri, bytes)) {
+                is WriteResult.Success -> {
+                    val ok = PreferencesBackupStatus.Saved(
+                        updatedAtMs = nowMs,
+                        favoriteCount = favoriteKeys.size,
+                        location = safRes.location,
+                    )
+                    _status.value = ok
+                    return ok
+                }
+                is WriteResult.Failure -> safFailure = safRes
+            }
+        }
+
+        // 2. Scoped-storage-compliant MediaStore write under Documents/Lumilith/Preferences/.
+        val msResult = writeViaMediaStore(bytes)
+        if (msResult is WriteResult.Success) {
+            val ok = PreferencesBackupStatus.Saved(
+                updatedAtMs = nowMs,
+                favoriteCount = favoriteKeys.size,
+                location = msResult.location,
+            )
+            _status.value = ok
+            return ok
+        }
+
+        // 3. Direct File fallback (succeeds on legacy/permissive environments).
+        val directResult = writeViaDirectFile(bytes)
+        val next = when (directResult) {
+            is WriteResult.Success -> PreferencesBackupStatus.Saved(
+                updatedAtMs = nowMs,
+                favoriteCount = favoriteKeys.size,
+                location = directResult.location,
+            )
+            is WriteResult.Failure -> {
+                val primary = safFailure ?: (msResult as WriteResult.Failure)
+                if (primary.needsPermission) {
+                    PreferencesBackupStatus.NeedsPermission(primary.reason)
+                } else {
+                    PreferencesBackupStatus.Error(primary.reason)
+                }
+            }
         }
         _status.value = next
         return next
@@ -105,27 +212,32 @@ class PreferencesBackupRepository @Inject constructor(
 
     fun readBackup(): BackupReadResult {
         _status.value = PreferencesBackupStatus.Restoring
-        val result = when (val ms = readViaMediaStore(RELATIVE_PATH)) {
-            is BackupReadResult.Found -> ms
-            is BackupReadResult.NeedsPermission -> {
-                when (val direct = readViaDirectFile(directBackupFile())) {
-                    is BackupReadResult.Found -> direct
-                    else -> ms
+        val customTreeUri = loadPersistedFolderUri()
+        val safAttempt = customTreeUri?.let { readViaSafTree(it) }
+        val result = when {
+            safAttempt is BackupReadResult.Found -> safAttempt
+            else -> when (val ms = readViaMediaStore(RELATIVE_PATH)) {
+                is BackupReadResult.Found -> ms
+                is BackupReadResult.NeedsPermission -> {
+                    when (val direct = readViaDirectFile(directBackupFile())) {
+                        is BackupReadResult.Found -> direct
+                        else -> ms
+                    }
                 }
-            }
-            is BackupReadResult.NotFound, is BackupReadResult.Error -> {
-                when (val direct = readViaDirectFile(directBackupFile())) {
-                    is BackupReadResult.Found -> direct
-                    is BackupReadResult.NeedsPermission -> direct
-                    else -> when (val legacyDocsMs = readViaMediaStore(LEGACY_DOCS_RELATIVE_PATH, LEGACY_BACKUP_FILE_NAME)) {
-                        is BackupReadResult.Found -> legacyDocsMs
-                        else -> when (val legacyDocsDirect = readViaDirectFile(legacyDocsBackupFile())) {
-                            is BackupReadResult.Found -> legacyDocsDirect
-                            else -> when (val legacyDcimMs = readViaMediaStore(LEGACY_DCIM_RELATIVE_PATH, LEGACY_BACKUP_FILE_NAME)) {
-                                is BackupReadResult.Found -> legacyDcimMs
-                                else -> when (val legacyDcimDirect = readViaDirectFile(legacyDcimBackupFile())) {
-                                    is BackupReadResult.Found -> legacyDcimDirect
-                                    else -> ms
+                is BackupReadResult.NotFound, is BackupReadResult.Error -> {
+                    when (val direct = readViaDirectFile(directBackupFile())) {
+                        is BackupReadResult.Found -> direct
+                        is BackupReadResult.NeedsPermission -> direct
+                        else -> when (val legacyDocsMs = readViaMediaStore(LEGACY_DOCS_RELATIVE_PATH, LEGACY_BACKUP_FILE_NAME)) {
+                            is BackupReadResult.Found -> legacyDocsMs
+                            else -> when (val legacyDocsDirect = readViaDirectFile(legacyDocsBackupFile())) {
+                                is BackupReadResult.Found -> legacyDocsDirect
+                                else -> when (val legacyDcimMs = readViaMediaStore(LEGACY_DCIM_RELATIVE_PATH, LEGACY_BACKUP_FILE_NAME)) {
+                                    is BackupReadResult.Found -> legacyDcimMs
+                                    else -> when (val legacyDcimDirect = readViaDirectFile(legacyDcimBackupFile())) {
+                                        is BackupReadResult.Found -> legacyDcimDirect
+                                        else -> safAttempt ?: ms
+                                    }
                                 }
                             }
                         }
@@ -162,7 +274,7 @@ class PreferencesBackupRepository @Inject constructor(
         } catch (se: SecurityException) {
             BackupReadResult.NeedsPermission("Storage permission denied for the selected config file.")
         } catch (t: Throwable) {
-            BackupReadResult.Error("Restore failed: ${t.message ?: "unknown error"}")
+            BackupReadResult.Error("Restore failed: ${t.javaClass.simpleName}: ${t.message ?: "unknown error"}")
         }
         when (result) {
             is BackupReadResult.Found -> _status.value = PreferencesBackupStatus.Restored(
@@ -241,58 +353,198 @@ class PreferencesBackupRepository @Inject constructor(
         )
     }.getOrNull()
 
-    private fun writeViaMediaStore(bytes: ByteArray): Boolean = runCatching {
+    private fun writeViaSafTree(treeUri: Uri, bytes: ByteArray): WriteResult {
         val resolver = context.contentResolver
-        val collection = MediaStore.Files.getContentUri("external")
-        val existingUri = findMediaStoreUri(RELATIVE_PATH)
-        val targetUri = if (existingUri != null) {
-            existingUri
-        } else {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_FILE_NAME)
-                put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val label = "${formatTreeLabel(treeUri)}/$BACKUP_FILE_NAME"
+        return try {
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+            val existingDocUri = findSafChildUri(treeUri, treeDocId, BACKUP_FILE_NAME)
+            val targetDocUri = existingDocUri ?: run {
+                createSafDocument(parentDocUri, "application/json")
+                    ?: createSafDocument(parentDocUri, "text/plain")
+                    ?: return WriteResult.Failure(
+                        reason = "Could not create $BACKUP_FILE_NAME in selected folder (${formatTreeLabel(treeUri)}).",
+                    )
+            }
+            val stream = runCatching { resolver.openOutputStream(targetDocUri, "wt") }.getOrNull()
+                ?: resolver.openOutputStream(targetDocUri, "w")
+                ?: return WriteResult.Failure(
+                    reason = "Could not open $label for writing.",
+                )
+            stream.use { out ->
+                out.write(bytes)
+                out.flush()
+            }
+            WriteResult.Success(label)
+        } catch (se: SecurityException) {
+            WriteResult.Failure(
+                reason = "Folder permission expired for $label. Tap Choose Folder to re-select.",
+                needsPermission = true,
+            )
+        } catch (t: Throwable) {
+            WriteResult.Failure(
+                reason = "Selected folder write failed (${t.javaClass.simpleName}: ${t.message ?: "unknown error"}).",
+            )
+        }
+    }
+
+    private fun createSafDocument(parentDocUri: Uri, mimeType: String): Uri? = runCatching {
+        DocumentsContract.createDocument(context.contentResolver, parentDocUri, mimeType, BACKUP_FILE_NAME)
+    }.getOrNull()
+
+    private fun findSafChildUri(treeUri: Uri, parentDocId: String, fileName: String): Uri? = runCatching {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        )
+        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            if (idIdx < 0 || nameIdx < 0) return null
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIdx) == fileName) {
+                    val docId = cursor.getString(idIdx)
+                    return DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                }
+            }
+            null
+        }
+    }.getOrNull()
+
+    private fun readViaSafTree(treeUri: Uri): BackupReadResult {
+        val label = "${formatTreeLabel(treeUri)}/$BACKUP_FILE_NAME"
+        return try {
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val docUri = findSafChildUri(treeUri, treeDocId, BACKUP_FILE_NAME)
+                ?: return BackupReadResult.NotFound("No backup found in $label")
+            val text = context.contentResolver.openInputStream(docUri)?.use { stream ->
+                stream.bufferedReader(Charsets.UTF_8).readText()
+            } ?: return BackupReadResult.NeedsPermission(
+                "Permission needed to read $label. Tap Choose Folder to grant access.",
+            )
+            val parsed = parseBackupJson(text, source = label)
+                ?: return BackupReadResult.Error("Backup file in $label could not be parsed.")
+            BackupReadResult.Found(parsed)
+        } catch (_: SecurityException) {
+            BackupReadResult.NeedsPermission(
+                "Folder permission expired for $label. Tap Choose Folder to re-select.",
+            )
+        } catch (t: Throwable) {
+            BackupReadResult.Error("Could not read $label: ${t.javaClass.simpleName}: ${t.message ?: "unknown error"}")
+        }
+    }
+
+    private fun mediaStoreCollection(): Uri {
+        return MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    }
+
+    private fun writeViaMediaStore(bytes: ByteArray): WriteResult {
+        val resolver = context.contentResolver
+        val collection = mediaStoreCollection()
+        val existingOwnedUri = findMediaStoreUri(RELATIVE_PATH, BACKUP_FILE_NAME, ownedOnly = true)
+
+        var insertedNew = false
+        var targetUri: Uri? = existingOwnedUri
+        var lastInsertError: Throwable? = null
+
+        if (targetUri == null) {
+            // Try standard JSON MIME first, then text/plain for OEM MediaStore variants that reject JSON.
+            val mimeCandidates = arrayOf("application/json", "text/plain")
+            for (mime in mimeCandidates) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_FILE_NAME)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
                     put(MediaStore.MediaColumns.RELATIVE_PATH, RELATIVE_PATH)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
+                try {
+                    val inserted = resolver.insert(collection, values)
+                    if (inserted != null) {
+                        targetUri = inserted
+                        insertedNew = true
+                        break
+                    }
+                } catch (t: Throwable) {
+                    lastInsertError = t
+                }
             }
-            resolver.insert(collection, values) ?: return false
         }
-        resolver.openOutputStream(targetUri, "wt")?.use { out ->
-            out.write(bytes)
-            out.flush()
-        } ?: return false
-        if (existingUri == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            resolver.update(targetUri, done, null, null)
-        }
-        true
-    }.getOrDefault(false)
 
-    private fun findMediaStoreUri(relativePath: String, fileName: String = BACKUP_FILE_NAME): Uri? = runCatching {
+        if (targetUri == null) {
+            val unownedExists = findMediaStoreUri(RELATIVE_PATH, BACKUP_FILE_NAME, ownedOnly = false) != null
+            if (unownedExists) {
+                return WriteResult.Failure(
+                    reason = "Existing $BACKUP_FILE_NAME in $RELATIVE_PATH is owned by a previous install. Tap Choose Folder to save there.",
+                    needsPermission = true,
+                )
+            }
+            val detail = lastInsertError?.let { "${it.javaClass.simpleName}: ${it.message ?: "insert rejected"}" }
+                ?: "MediaStore returned null URI for $RELATIVE_PATH_LABEL"
+            return WriteResult.Failure(reason = "MediaStore write blocked ($detail). Tap Choose Folder to pick a writable directory.")
+        }
+
+        return try {
+            val outStream = runCatching { resolver.openOutputStream(targetUri, "wt") }.getOrNull()
+                ?: resolver.openOutputStream(targetUri, "w")
+                ?: throw IllegalStateException("openOutputStream returned null")
+            outStream.use { out ->
+                out.write(bytes)
+                out.flush()
+            }
+            if (insertedNew) {
+                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                resolver.update(targetUri, done, null, null)
+            }
+            WriteResult.Success(RELATIVE_PATH_LABEL)
+        } catch (se: SecurityException) {
+            if (insertedNew) {
+                runCatching { resolver.delete(targetUri, null, null) }
+            }
+            WriteResult.Failure(
+                reason = "Scoped storage denied write (SecurityException: ${se.message ?: "no ownership"}). Tap Choose Folder to pick a writable directory.",
+                needsPermission = true,
+            )
+        } catch (t: Throwable) {
+            if (insertedNew) {
+                runCatching { resolver.delete(targetUri, null, null) }
+            }
+            WriteResult.Failure(
+                reason = "Write to $RELATIVE_PATH_LABEL failed (${t.javaClass.simpleName}: ${t.message ?: "unknown error"}). Tap Choose Folder to pick a writable directory.",
+            )
+        }
+    }
+
+    private fun findMediaStoreUri(
+        relativePath: String,
+        fileName: String = BACKUP_FILE_NAME,
+        ownedOnly: Boolean = false,
+    ): Uri? = runCatching {
         val resolver = context.contentResolver
-        val collection = MediaStore.Files.getContentUri("external")
+        val collection = mediaStoreCollection()
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.RELATIVE_PATH,
             MediaStore.MediaColumns.DATE_MODIFIED,
         )
-        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-        } else {
-            "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
-        }
-        val args = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            arrayOf(fileName, "$relativePath%")
-        } else {
-            arrayOf(fileName)
+        val selectionParts = mutableListOf(
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+            "${MediaStore.MediaColumns.IS_TRASHED} = 0",
+            "${MediaStore.MediaColumns.IS_PENDING} = 0",
+        )
+        val argsList = mutableListOf(fileName, "$relativePath%")
+        if (ownedOnly) {
+            selectionParts += "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?"
+            argsList += context.packageName
         }
         resolver.query(
             collection,
             projection,
-            selection,
-            args,
+            selectionParts.joinToString(" AND "),
+            argsList.toTypedArray(),
             "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
         )?.use { cursor ->
             if (cursor.moveToFirst()) {
@@ -306,7 +558,8 @@ class PreferencesBackupRepository @Inject constructor(
 
     private fun readViaMediaStore(relativePath: String, fileName: String = BACKUP_FILE_NAME): BackupReadResult = try {
         val label = "$relativePath$fileName"
-        val uri = findMediaStoreUri(relativePath, fileName)
+        val uri = findMediaStoreUri(relativePath, fileName, ownedOnly = true)
+            ?: findMediaStoreUri(relativePath, fileName, ownedOnly = false)
             ?: return BackupReadResult.NotFound("No config found in $label")
         val text = context.contentResolver.openInputStream(uri)?.use { stream ->
             stream.bufferedReader(Charsets.UTF_8).readText()
@@ -321,7 +574,7 @@ class PreferencesBackupRepository @Inject constructor(
             "Android scoped storage blocked automatic read. Tap Restore / Retry to select $fileName.",
         )
     } catch (t: Throwable) {
-        BackupReadResult.Error("Could not read $relativePath$fileName: ${t.message ?: "unknown error"}")
+        BackupReadResult.Error("Could not read $relativePath$fileName: ${t.javaClass.simpleName}: ${t.message ?: "unknown error"}")
     }
 
     private fun directBackupFile(): File {
@@ -342,12 +595,21 @@ class PreferencesBackupRepository @Inject constructor(
         return File(dir, LEGACY_BACKUP_FILE_NAME)
     }
 
-    private fun writeViaDirectFile(bytes: ByteArray): Boolean = runCatching {
+    private fun writeViaDirectFile(bytes: ByteArray): WriteResult = try {
         val file = directBackupFile()
         file.parentFile?.mkdirs()
         file.writeBytes(bytes)
-        true
-    }.getOrDefault(false)
+        WriteResult.Success(RELATIVE_PATH_LABEL)
+    } catch (se: SecurityException) {
+        WriteResult.Failure(
+            reason = "Direct file write denied (SecurityException: ${se.message ?: "scoped storage"}).",
+            needsPermission = true,
+        )
+    } catch (t: Throwable) {
+        WriteResult.Failure(
+            reason = "Direct file write failed (${t.javaClass.simpleName}: ${t.message ?: "unknown error"}).",
+        )
+    }
 
     private fun readViaDirectFile(file: File): BackupReadResult = try {
         if (!file.exists()) {
@@ -366,7 +628,7 @@ class PreferencesBackupRepository @Inject constructor(
             "Permission needed to read $RELATIVE_PATH_LABEL. Tap Restore / Retry to select the file.",
         )
     } catch (t: Throwable) {
-        BackupReadResult.Error("Could not read $RELATIVE_PATH_LABEL: ${t.message ?: "unknown error"}")
+        BackupReadResult.Error("Could not read $RELATIVE_PATH_LABEL: ${t.javaClass.simpleName}: ${t.message ?: "unknown error"}")
     }
 
     companion object {
@@ -374,6 +636,9 @@ class PreferencesBackupRepository @Inject constructor(
         const val BACKUP_FILE_NAME = "lumilith_preferences.json"
         const val RELATIVE_PATH = "Documents/Lumilith/Preferences/"
         const val RELATIVE_PATH_LABEL = "Documents/Lumilith/Preferences/$BACKUP_FILE_NAME"
+        private const val BACKUP_PREFS_NAME = "lumilith_backup_prefs"
+        private const val KEY_TREE_URI = "backup_tree_uri"
+        private const val KEY_TREE_LABEL = "backup_tree_label"
         private const val LEGACY_BACKUP_FILE_NAME = "halide_preferences.json"
         private const val LEGACY_DOCS_RELATIVE_PATH = "Documents/Halide/Preferences/"
         private const val LEGACY_DCIM_RELATIVE_PATH = "DCIM/Halide/Preferences/"

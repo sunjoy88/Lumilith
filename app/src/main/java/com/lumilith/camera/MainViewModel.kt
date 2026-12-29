@@ -187,6 +187,7 @@ class MainViewModel @Inject constructor(
     val filmFavorites: StateFlow<Set<String>> = filmRepo.favorites
     val recentFilmKeys: StateFlow<List<String>> = filmRepo.recentKeys
     val backupStatus: StateFlow<PreferencesBackupStatus> = preferencesBackupRepo.status
+    val backupFolderLabel: StateFlow<String?> = preferencesBackupRepo.backupFolderLabel
     val galleryItems: StateFlow<List<GalleryItem>> = rollRepo.galleryItems
     val deviceOrientationDeg = MutableStateFlow(0)
     private var latestRawOrientationDeg: Int = 0
@@ -548,7 +549,7 @@ class MainViewModel @Inject constructor(
             probeReport.value = engine.initialize()
             engineInitialized = true
             // Restore persisted CaptureSettings (if any) over engine.initialize()'s
-            // freshly-probed defaults, falling back to DCIM/Lumilith/Preferences backup on
+            // freshly-probed defaults, falling back to Documents/Lumilith/Preferences backup on
             // fresh install / reinstall while keeping Continuous Autofocus (AF-C) enabled.
             val hasLocalSettings = withContext(Dispatchers.IO) { settingsStore.hasSavedSettings() }
             val hasLocalFilmPrefs = withContext(Dispatchers.IO) { filmRepo.hasSavedPrefs() }
@@ -1187,10 +1188,41 @@ class MainViewModel @Inject constructor(
         filmPreviewRenderer.getPreviewBitmap(stock)
 
     fun selectFilmStock(key: String) {
+        val stock = filmRepo.findStock(key)
+        val isEffect = stock?.group.equals("EFFECTS", ignoreCase = true)
         filmRepo.recordRecent(key)
         updateSettings { s ->
             s.copy(
                 filmStockKey = key,
+                lastFilmStockKey = if (!isEffect) key else s.lastFilmStockKey,
+                lastEffectKey = if (isEffect) key else s.lastEffectKey,
+                colorPipelineMode = ColorPipelineMode.FILM_STOCK,
+            )
+        }
+    }
+
+    /** Quickly swaps between the user's last-used Film stock and last-used GPU Effect. */
+    fun quickToggleFilmEffect(toEffect: Boolean) {
+        val current = engine.settings.value
+        val targetStock = if (toEffect) {
+            filmRepo.findStock(current.lastEffectKey)
+                ?.takeIf { it.group.equals("EFFECTS", ignoreCase = true) }
+                ?: filmRepo.findStock(FilmRepository.EFFECT_KEY_DITHER)
+                ?: filmStocks.firstOrNull { it.group.equals("EFFECTS", ignoreCase = true) }
+        } else {
+            filmRepo.findStock(current.lastFilmStockKey)
+                ?.takeIf { !it.group.equals("EFFECTS", ignoreCase = true) }
+                ?: filmRepo.findStock("portra400")
+                ?: filmStocks.firstOrNull { !it.group.equals("EFFECTS", ignoreCase = true) }
+        } ?: return
+
+        val key = targetStock.key
+        filmRepo.recordRecent(key)
+        updateSettings { s ->
+            s.copy(
+                filmStockKey = key,
+                lastFilmStockKey = if (!toEffect) key else s.lastFilmStockKey,
+                lastEffectKey = if (toEffect) key else s.lastEffectKey,
                 colorPipelineMode = ColorPipelineMode.FILM_STOCK,
             )
         }
@@ -1230,11 +1262,24 @@ class MainViewModel @Inject constructor(
                 )
             }
             uiMessage.value = when (status) {
-                is PreferencesBackupStatus.Saved -> "Saved preferences & ${status.favoriteCount} favorites to DCIM/Lumilith/Preferences"
+                is PreferencesBackupStatus.Saved -> "Saved preferences & ${status.favoriteCount} favorites to ${status.location}"
+                is PreferencesBackupStatus.NeedsPermission -> status.message
                 is PreferencesBackupStatus.Error -> status.message
                 else -> null
             }
         }
+    }
+
+    fun onBackupFolderSelected(uri: Uri) {
+        val label = preferencesBackupRepo.setBackupFolderUri(uri)
+        uiMessage.value = "Backup folder set to $label"
+        backupPreferencesNow()
+    }
+
+    fun clearBackupFolder() {
+        preferencesBackupRepo.clearBackupFolder()
+        uiMessage.value = "Reset backup folder to ${PreferencesBackupRepository.RELATIVE_PATH}"
+        backupPreferencesNow()
     }
 
     fun restorePreferencesNow(onNeedsPicker: () -> Unit = {}) {

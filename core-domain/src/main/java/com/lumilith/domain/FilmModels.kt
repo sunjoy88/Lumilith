@@ -162,10 +162,16 @@ data class FilmLookParams(
     val effectScale: Float = 1.0f,
     /** High-contrast threshold / sensitivity tuning (0.0..1.0). */
     val effectContrast: Float = 0.78f,
-    /** Monochrome ink tint RGB for stipple Dither output. */
+    /** Monochrome ink tint RGB for Dither, ASCII monochrome, and Blob Tracking overlays. */
     val effectTintR: Float = 0.98f,
     val effectTintG: Float = 0.98f,
     val effectTintB: Float = 0.96f,
+    /** Sub-mode variant (ASCII: 0 = symbols ramp, 1 = binary 0/1). */
+    val effectVariant: Int = 0,
+    /** Color mode (ASCII: 0 = true-to-life boosted color, 1 = monochrome preset tint). */
+    val effectColorMode: Int = 0,
+    /** Maximum tracked blobs for Blob Tracking (2..24). */
+    val blobMaxCount: Int = 10,
 )
 
 /** Film recipe & exposure data recorded into photo EXIF / gallery metadata. */

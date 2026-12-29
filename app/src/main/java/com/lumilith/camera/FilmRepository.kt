@@ -174,6 +174,32 @@ class FilmRepository @Inject constructor(
             1 -> fx.ditherContrast
             else -> fx.secondaryParam
         }
+        val tintR = when (effectMode) {
+            1 -> fx.ditherColor.r
+            2 -> fx.asciiColorMode.r
+            3 -> fx.blobColor.r
+            else -> fx.ditherColor.r
+        }
+        val tintG = when (effectMode) {
+            1 -> fx.ditherColor.g
+            2 -> fx.asciiColorMode.g
+            3 -> fx.blobColor.g
+            else -> fx.ditherColor.g
+        }
+        val tintB = when (effectMode) {
+            1 -> fx.ditherColor.b
+            2 -> fx.asciiColorMode.b
+            3 -> fx.blobColor.b
+            else -> fx.ditherColor.b
+        }
+        val effectVariant = when (effectMode) {
+            2 -> if (fx.asciiGlyphMode == com.lumilith.domain.AsciiGlyphMode.BINARY) 1 else 0
+            else -> 0
+        }
+        val effectColorMode = when (effectMode) {
+            2 -> if (fx.asciiColorMode.isMonochrome) 1 else 0
+            else -> 0
+        }
         return FilmLookParams(
             enabled = filmOn,
             isCineonFilmPipeline = !isEffect,
@@ -205,9 +231,12 @@ class FilmRepository @Inject constructor(
             effectMode = if (filmOn) effectMode else 0,
             effectScale = effectiveScale,
             effectContrast = effectiveContrast,
-            effectTintR = fx.ditherColor.r,
-            effectTintG = fx.ditherColor.g,
-            effectTintB = fx.ditherColor.b,
+            effectTintR = tintR,
+            effectTintG = tintG,
+            effectTintB = tintB,
+            effectVariant = effectVariant,
+            effectColorMode = effectColorMode,
+            blobMaxCount = fx.blobCount.coerceIn(2, 24),
         )
     }
 
@@ -352,11 +381,11 @@ class FilmRepository @Inject constructor(
                 key = EFFECT_KEY_ASCII,
                 brand = "FX",
                 name = "ASCII Art",
-                fullName = "Vibrant ASCII Art",
+                fullName = "ASCII Art",
                 process = "FX",
                 kind = "GPU",
                 group = "EFFECTS",
-                desc = "Special-character glyph matrix rendered in vibrant live scene colors.",
+                desc = "Symbols or binary (0/1) matrix in true-to-life boosted color or monochrome ink presets.",
                 boxIso = 400,
                 balanceKelvin = 5500,
                 slide = false,
@@ -394,7 +423,7 @@ class FilmRepository @Inject constructor(
                 process = "FX",
                 kind = "GPU",
                 group = "EFFECTS",
-                desc = "Real-time target tracking brackets, crosshairs, and linked telemetry nodes.",
+                desc = "1px target boxes, coordinate labels, and dashed plexus lines over the untouched camera feed.",
                 boxIso = 800,
                 balanceKelvin = 5500,
                 slide = false,

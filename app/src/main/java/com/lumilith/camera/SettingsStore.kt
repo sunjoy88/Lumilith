@@ -1,6 +1,8 @@
 package com.lumilith.camera
 
 import android.content.Context
+import com.lumilith.domain.AsciiColorMode
+import com.lumilith.domain.AsciiGlyphMode
 import com.lumilith.domain.CaptureMode
 import com.lumilith.domain.CaptureSettings
 import com.lumilith.domain.ColorPipelineMode
@@ -222,6 +224,10 @@ class SettingsStore @Inject constructor(
             put("ditherDotScale", s.effectCustomization.ditherDotScale.toDouble())
             put("ditherContrast", s.effectCustomization.ditherContrast.toDouble())
             put("secondaryParam", s.effectCustomization.secondaryParam.toDouble())
+            put("asciiGlyphMode", s.effectCustomization.asciiGlyphMode.name)
+            put("asciiColorMode", s.effectCustomization.asciiColorMode.name)
+            put("blobColor", s.effectCustomization.blobColor.name)
+            put("blobCount", s.effectCustomization.blobCount)
         })
         put("focusDiopters", s.focusDiopters.toDouble())
         put("processing", JSONObject().apply {
@@ -245,6 +251,8 @@ class SettingsStore @Inject constructor(
         put("captureMode", s.captureMode.name)
         put("colorPipelineMode", s.colorPipelineMode.name)
         put("filmStockKey", s.filmStockKey)
+        put("lastFilmStockKey", s.lastFilmStockKey)
+        put("lastEffectKey", s.lastEffectKey)
         put("bakeFilmInVideo", s.bakeFilmInVideo)
         put("saveDngWithPhoto", s.saveDngWithPhoto)
         put("stillFormat", s.stillFormat.name)
@@ -323,6 +331,8 @@ class SettingsStore @Inject constructor(
             colorPipelineMode = runCatching { ColorPipelineMode.valueOf(o.optString("colorPipelineMode")) }
                 .getOrDefault(defaults.colorPipelineMode),
             filmStockKey = o.optString("filmStockKey", defaults.filmStockKey).ifBlank { defaults.filmStockKey },
+            lastFilmStockKey = o.optString("lastFilmStockKey", defaults.lastFilmStockKey).ifBlank { defaults.lastFilmStockKey },
+            lastEffectKey = o.optString("lastEffectKey", defaults.lastEffectKey).ifBlank { defaults.lastEffectKey },
             bakeFilmInVideo = o.optBoolean("bakeFilmInVideo", defaults.bakeFilmInVideo),
             saveDngWithPhoto = o.optBoolean("saveDngWithPhoto", defaults.saveDngWithPhoto),
             stillFormat = if (o.has("stillFormat")) {
@@ -376,6 +386,17 @@ class SettingsStore @Inject constructor(
                     "secondaryParam",
                     defaults.effectCustomization.secondaryParam.toDouble(),
                 )?.toFloat()?.coerceIn(0f, 1f) ?: defaults.effectCustomization.secondaryParam,
+                asciiGlyphMode = runCatching {
+                    AsciiGlyphMode.valueOf(fx?.optString("asciiGlyphMode").orEmpty())
+                }.getOrDefault(defaults.effectCustomization.asciiGlyphMode),
+                asciiColorMode = runCatching {
+                    AsciiColorMode.valueOf(fx?.optString("asciiColorMode").orEmpty())
+                }.getOrDefault(defaults.effectCustomization.asciiColorMode),
+                blobColor = runCatching {
+                    DitherColorPreset.valueOf(fx?.optString("blobColor").orEmpty())
+                }.getOrDefault(defaults.effectCustomization.blobColor),
+                blobCount = (fx?.optInt("blobCount", defaults.effectCustomization.blobCount)
+                    ?: defaults.effectCustomization.blobCount).coerceIn(2, 24),
             ),
             watermark = WatermarkSettings(
                 enabled = wm?.optBoolean("enabled", defaults.watermark.enabled) ?: defaults.watermark.enabled,

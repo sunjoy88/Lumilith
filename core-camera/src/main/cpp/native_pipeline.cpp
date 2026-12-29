@@ -1058,7 +1058,8 @@ Java_com_lumilith_engine_NativePipeline_setFilmLook(
         jfloat monoMixR, jfloat monoMixG, jfloat monoMixB,
         jfloat lutStrength, jboolean bakeFilmInVideo, jint effectMode,
         jfloat effectScale, jfloat effectContrast,
-        jfloat effectTintR, jfloat effectTintG, jfloat effectTintB) {
+        jfloat effectTintR, jfloat effectTintG, jfloat effectTintB,
+        jint effectVariant, jint effectColorMode, jint blobMaxCount) {
     std::lock_guard<std::mutex> l(g_lookM);
     g_look.filmEnabled = filmEnabled ? 1 : 0;
     g_look.filmEvOffset = evOffset;
@@ -1084,6 +1085,9 @@ Java_com_lumilith_engine_NativePipeline_setFilmLook(
     g_look.effectTint[0] = std::clamp(static_cast<float>(effectTintR), 0.0f, 1.0f);
     g_look.effectTint[1] = std::clamp(static_cast<float>(effectTintG), 0.0f, 1.0f);
     g_look.effectTint[2] = std::clamp(static_cast<float>(effectTintB), 0.0f, 1.0f);
+    g_look.effectVariant = std::clamp(static_cast<int>(effectVariant), 0, 4);
+    g_look.effectColorMode = std::clamp(static_cast<int>(effectColorMode), 0, 1);
+    g_look.blobMaxCount = std::clamp(static_cast<int>(blobMaxCount), 2, 24);
 }
 
 JNIEXPORT void JNICALL

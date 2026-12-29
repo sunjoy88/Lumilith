@@ -149,6 +149,29 @@ enum class DitherColorPreset(
     RED("RED", 0.94f, 0.27f, 0.20f, 0xFFF04533),
 }
 
+/** Glyph character set options for the ASCII Art GPU effect. */
+enum class AsciiGlyphMode(val label: String) {
+    SYMBOLS("SYMBOLS"),
+    BINARY("BINARY"),
+}
+
+/** Color mode options for the ASCII Art GPU effect: true-to-life color or 5 monochrome inks. */
+enum class AsciiColorMode(
+    val label: String,
+    val r: Float,
+    val g: Float,
+    val b: Float,
+    val hex: Long,
+    val isMonochrome: Boolean,
+) {
+    COLOR("COLOR", 1.0f, 1.0f, 1.0f, 0xFFFFFFFF, false),
+    WHITE("B&W", 0.98f, 0.98f, 0.96f, 0xFFF9F9F5, true),
+    AMBER("AMBER", 0.98f, 0.67f, 0.14f, 0xFFFAAA24, true),
+    GREEN("GREEN", 0.24f, 0.94f, 0.45f, 0xFF3DF073, true),
+    CYAN("CYAN", 0.22f, 0.85f, 0.98f, 0xFF38D9FA, true),
+    RED("RED", 0.94f, 0.27f, 0.20f, 0xFFF04533, true),
+}
+
 /** Per-effect live tuning parameters shared across viewfinder, stills, and video. */
 data class EffectCustomization(
     val ditherColor: DitherColorPreset = DitherColorPreset.WHITE,
@@ -156,8 +179,16 @@ data class EffectCustomization(
     val ditherDotScale: Float = 1.0f,
     /** Black-point crush & highlight stipple contrast (0.0..1.0, default high 0.78). */
     val ditherContrast: Float = 0.78f,
-    /** Secondary tuning parameter: ASCII cell scale or Blob tracking sensitivity (0.0..1.0). */
+    /** Secondary tuning parameter: ASCII glyph scale or Blob tracking sensitivity (0.0..1.0). */
     val secondaryParam: Float = 0.5f,
+    /** ASCII character set: 10-symbol density ramp or 0/1 binary glyphs. */
+    val asciiGlyphMode: AsciiGlyphMode = AsciiGlyphMode.SYMBOLS,
+    /** ASCII color mode: true-to-life boosted color or monochrome ink preset. */
+    val asciiColorMode: AsciiColorMode = AsciiColorMode.COLOR,
+    /** Tracking box, center dot, label, and dashed line color for Blob Tracking. */
+    val blobColor: DitherColorPreset = DitherColorPreset.WHITE,
+    /** Maximum number of simultaneous salient blobs tracked (2..24). */
+    val blobCount: Int = 10,
 )
 
 data class CaptureSettings(
@@ -190,6 +221,10 @@ data class CaptureSettings(
     val captureMode: CaptureMode = CaptureMode.PHOTO,
     val colorPipelineMode: ColorPipelineMode = ColorPipelineMode.FILM_STOCK,
     val filmStockKey: String = "portra400",
+    /** Last non-effect film stock selected so the quick FILM | FX toggle restores it instantly. */
+    val lastFilmStockKey: String = "portra400",
+    /** Last GPU effect selected so the quick FILM | FX toggle restores it instantly. */
+    val lastEffectKey: String = "fx_dither",
     val bakeFilmInVideo: Boolean = true,
     val saveDngWithPhoto: Boolean = false,
     val stillFormat: StillCaptureFormat = StillCaptureFormat.JPEG,

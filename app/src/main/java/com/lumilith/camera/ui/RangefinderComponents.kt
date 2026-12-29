@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -111,6 +113,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.lumilith.camera.OpticalZoomMapper
 import com.lumilith.domain.AfPointStatus
+import com.lumilith.domain.AsciiColorMode
+import com.lumilith.domain.AsciiGlyphMode
 import com.lumilith.domain.CaptureMode
 import com.lumilith.domain.CaptureSettings
 import com.lumilith.domain.ColorPipelineMode
@@ -841,6 +845,112 @@ fun EffectLineIcon(
     }
 }
 
+/**
+ * Compact recessed-glass `FILM | FX` quick-toggle pill seated directly above the
+ * film canister / effect line-icon button for one-tap switching between the user's
+ * last-used Film stock and last-used GPU Effect.
+ */
+@Composable
+fun K1000FilmFxTogglePill(
+    isEffectActive: Boolean,
+    lastFilmName: String?,
+    lastEffectName: String?,
+    onSelectFilm: () -> Unit,
+    onSelectFx: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val haptics = LocalHapticFeedback.current
+    val pillHeight = if (compact) 20.dp else 22.dp
+    val fontSize = if (compact) 8.sp else 8.5.sp
+    val hPad = if (compact) 7.dp else 8.dp
+    val filmTargetDesc = if (lastFilmName.isNullOrBlank()) {
+        "Switch to last-used film stock"
+    } else {
+        "Switch to $lastFilmName film stock"
+    }
+    val fxTargetDesc = if (lastEffectName.isNullOrBlank()) {
+        "Switch to last-used effect"
+    } else {
+        "Switch to $lastEffectName effect"
+    }
+
+    RecessedGaugeWell(
+        modifier = modifier.height(pillHeight),
+        radius = 999.dp,
+        borderColor = Color.Transparent,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (!isEffectActive) K1000WarmAmber else Color.Transparent)
+                    .clickable(role = Role.Button) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectFilm()
+                    }
+                    .semantics {
+                        contentDescription = if (!isEffectActive) {
+                            "Film mode active"
+                        } else {
+                            filmTargetDesc
+                        }
+                    }
+                    .padding(horizontal = hPad),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "FILM",
+                    color = if (!isEffectActive) K1000OnWarmAmber else K1000MutedInk,
+                    fontSize = fontSize,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = if (!isEffectActive) FontWeight.SemiBold else FontWeight.Medium,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isEffectActive) K1000WarmAmber else Color.Transparent)
+                    .clickable(role = Role.Button) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectFx()
+                    }
+                    .semantics {
+                        contentDescription = if (isEffectActive) {
+                            "Effects mode active. Tap to toggle effect customizer."
+                        } else {
+                            fxTargetDesc
+                        }
+                    }
+                    .padding(horizontal = hPad),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "FX",
+                    color = if (isEffectActive) K1000OnWarmAmber else K1000MutedInk,
+                    fontSize = fontSize,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = if (isEffectActive) FontWeight.SemiBold else FontWeight.Medium,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun K1000FilmCanisterButton(
     settings: CaptureSettings,
@@ -859,6 +969,12 @@ fun K1000FilmCanisterButton(
         val fxKey = activeStock!!.key
         val fxTint = when (fxKey) {
             "fx_dither" -> Color(settings.effectCustomization.ditherColor.hex)
+            "fx_ascii" -> if (settings.effectCustomization.asciiColorMode.isMonochrome) {
+                Color(settings.effectCustomization.asciiColorMode.hex)
+            } else {
+                K1000EngravedWhite
+            }
+            "fx_blob" -> Color(settings.effectCustomization.blobColor.hex)
             else -> K1000EngravedWhite
         }
         val fxShort = when (fxKey) {
@@ -2052,9 +2168,152 @@ fun K1000EffectCustomizerPanel(
                     range = 0f..1f,
                     onChange = { v -> onUpdate { it.copy(ditherContrast = v) } },
                 )
+            } else if (effectKey == "fx_ascii") {
+                // Glyph set toggle (SYMBOLS | BINARY)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AsciiGlyphMode.entries.forEach { mode ->
+                        val active = customization.asciiGlyphMode == mode
+                        Box(
+                            modifier = Modifier
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) K1000WarmAmber else K1000SurfaceContainerHigh.copy(alpha = 0.65f))
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUpdate { it.copy(asciiGlyphMode = mode) }
+                                }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = mode.label,
+                                color = if (active) K1000OnWarmAmber else K1000MutedInk,
+                                fontSize = 9.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                letterSpacing = 0.6.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+                // Color mode row (True Color + 5 monochrome presets)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AsciiColorMode.entries.forEach { mode ->
+                        val active = customization.asciiColorMode == mode
+                        val swatch = Color(mode.hex)
+                        Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) K1000WarmAmber else Color.Transparent)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUpdate { it.copy(asciiColorMode = mode) }
+                                }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(0.6.dp, Color.Black.copy(alpha = 0.5f), CircleShape),
+                            )
+                            Text(
+                                text = mode.label,
+                                color = if (active) K1000OnWarmAmber else K1000MutedInk,
+                                fontSize = 9.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+                EffectTuneSliderRow(
+                    label = "GLYPH",
+                    valueText = "${(customization.secondaryParam * 100f).roundToInt()}%",
+                    value = customization.secondaryParam,
+                    range = 0f..1f,
+                    onChange = { v -> onUpdate { it.copy(secondaryParam = v) } },
+                )
+            } else if (effectKey == "fx_blob") {
+                // Tracking box & plexus line color preset row (same 5 presets as Dither)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DitherColorPreset.entries.forEach { preset ->
+                        val active = customization.blobColor == preset
+                        val swatch = Color(preset.hex)
+                        Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) K1000WarmAmber else Color.Transparent)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUpdate { it.copy(blobColor = preset) }
+                                }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(0.6.dp, Color.Black.copy(alpha = 0.5f), CircleShape),
+                            )
+                            Text(
+                                text = preset.label,
+                                color = if (active) K1000OnWarmAmber else K1000MutedInk,
+                                fontSize = 9.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+                EffectTuneSliderRow(
+                    label = "BLOBS",
+                    valueText = "${customization.blobCount}",
+                    value = customization.blobCount.toFloat(),
+                    range = 2f..24f,
+                    onChange = { v ->
+                        val count = v.roundToInt().coerceIn(2, 24)
+                        onUpdate { it.copy(blobCount = count) }
+                    },
+                )
+                EffectTuneSliderRow(
+                    label = "SENSITIVITY",
+                    valueText = "${(customization.secondaryParam * 100f).roundToInt()}%",
+                    value = customization.secondaryParam,
+                    range = 0f..1f,
+                    onChange = { v -> onUpdate { it.copy(secondaryParam = v) } },
+                )
             } else {
                 EffectTuneSliderRow(
-                    label = if (effectKey == "fx_ascii") "GLYPH" else "DETECT",
+                    label = "AMOUNT",
                     valueText = "${(customization.secondaryParam * 100f).roundToInt()}%",
                     value = customization.secondaryParam,
                     range = 0f..1f,

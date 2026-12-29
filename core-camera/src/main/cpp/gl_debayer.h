@@ -55,7 +55,10 @@ struct LookParams {
     int   effectMode = 0;        // 0 = none, 1 = stipple dither, 2 = vibrant ASCII, 3 = blob tracking
     float effectScale = 1.0f;    // dot pitch / cell size multiplier
     float effectContrast = 0.78f; // high-contrast black crush / sensitivity (0..1)
-    float effectTint[3] = {0.98f, 0.98f, 0.96f}; // monochrome ink tint RGB for stipple dither
+    float effectTint[3] = {0.98f, 0.98f, 0.96f}; // ink/overlay RGB for dither, ASCII mono, and blob tracking
+    int   effectVariant = 0;   // ASCII: 0 = symbols ramp, 1 = binary 0/1
+    int   effectColorMode = 0; // ASCII: 0 = true-to-life boosted color, 1 = monochrome preset tint
+    int   blobMaxCount = 10;   // Blob Tracking: max tracked salient regions (2..24)
     float digitalZoom = 1.0f;
     float cropAspect = 0.0f; // 0 = full open-gate sensor; >0 = target long-edge/short-edge aspect ratio
     int   previewRotDeg = 0;

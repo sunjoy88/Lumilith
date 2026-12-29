@@ -135,6 +135,9 @@ object NativePipeline {
         effectTintR: Float = 0.98f,
         effectTintG: Float = 0.98f,
         effectTintB: Float = 0.96f,
+        effectVariant: Int = 0,
+        effectColorMode: Int = 0,
+        blobMaxCount: Int = 10,
     )
 
     /** Disable the preview/film LUT. */

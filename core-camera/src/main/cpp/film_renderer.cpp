@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 #define TAG "FilmRenderer"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
@@ -461,10 +462,68 @@ uniform int uZebras;
 uniform float uZebraHi;
 uniform int uPeaking;
 uniform float uPeakGain;
-uniform int uEffectMode; // 0=off, 1=stipple dither, 2=vibrant ASCII, 3=blob tracking
+uniform int uEffectMode; // 0=off, 1=stipple dither, 2=ASCII art, 3=blob tracking
 uniform float uEffectScale;
 uniform float uEffectContrast;
 uniform vec3 uEffectTint;
+uniform int uEffectVariant;   // ASCII: 0=symbols, 1=binary (0/1)
+uniform int uEffectColorMode; // ASCII: 0=true color, 1=monochrome tint
+uniform int uBlobCount;
+uniform vec4 uBlobBoxes[24];  // (cx, cy, halfW, halfH) in sensor UV
+uniform int uBlobLinkCount;
+uniform vec4 uBlobLinks[32];  // (x0, y0, x1, y1) in sensor UV
+
+// Compact 3x5 pixel bitmap glyphs for tiny blob coordinate labels: 0-9, 'x', 'y', ':'
+int coordGlyphBit(int code, int gx, int gy) {
+    if (gx < 0 || gx > 2 || gy < 0 || gy > 4) return 0;
+    int m = 0;
+    // Packed 15-bit mask (row 0 = top MSB: 3 bits per row)
+    if (code == 0) m = 31599;      // 0: 111 101 101 101 111
+    else if (code == 1) m = 11415; // 1: 010 110 010 010 111
+    else if (code == 2) m = 29671; // 2: 111 001 111 100 111
+    else if (code == 3) m = 29391; // 3: 111 001 111 001 111
+    else if (code == 4) m = 23497; // 4: 101 101 111 001 001
+    else if (code == 5) m = 31183; // 5: 111 100 111 001 111
+    else if (code == 6) m = 31215; // 6: 111 100 111 101 111
+    else if (code == 7) m = 29257; // 7: 111 001 001 001 001
+    else if (code == 8) m = 31727; // 8: 111 101 111 101 111
+    else if (code == 9) m = 31695; // 9: 111 101 111 001 111
+    else if (code == 10) m = 2725; // x: 000 101 010 101 000
+    else if (code == 11) m = 2722; // y: 000 101 010 010 010
+    else if (code == 12) m = 1040; // :: 000 010 000 010 000
+    else return 0;
+    int bitPos = (4 - gy) * 3 + (2 - gx);
+    return (m >> bitPos) & 1;
+}
+
+float drawCoordLabel(vec2 p, int xVal, int yVal) {
+    // p is pixel coord relative to bottom-left of label box (5px tall, 4px cell stride)
+    if (p.y < 0.0 || p.y >= 5.0 || p.x < 0.0) return 0.0;
+    int slot = int(floor(p.x / 4.0));
+    int gx = int(floor(mod(p.x, 4.0)));
+    int gy = 4 - int(floor(p.y));
+    if (gx >= 3) return 0.0;
+
+    int cx = clamp(xVal, 0, 9999);
+    int cy = clamp(yVal, 0, 9999);
+    // Format: "x:XXXX y:YYYY" (skipping leading zeros for compactness? Fixed slots keep shader fast)
+    int code = -1;
+    if (slot == 0) code = 10;                  // x
+    else if (slot == 1) code = 12;             // :
+    else if (slot == 2) code = (cx / 1000) % 10;
+    else if (slot == 3) code = (cx / 100) % 10;
+    else if (slot == 4) code = (cx / 10) % 10;
+    else if (slot == 5) code = cx % 10;
+    else if (slot == 6) code = -1;             // space
+    else if (slot == 7) code = 11;             // y
+    else if (slot == 8) code = 12;             // :
+    else if (slot == 9) code = (cy / 1000) % 10;
+    else if (slot == 10) code = (cy / 100) % 10;
+    else if (slot == 11) code = (cy / 10) % 10;
+    else if (slot == 12) code = cy % 10;
+    if (code < 0) return 0.0;
+    return float(coordGlyphBit(code, gx, gy));
+}
 
 float log10f(float x) {
     return log(max(x, 1e-6)) * 0.4342944819;
@@ -797,7 +856,8 @@ void main() {
         float dotOn = (finalLum <= 0.004) ? 0.0 : step(threshold, finalLum);
         outc = mix(vec3(0.0), uEffectTint, dotOn);
     } else if (uEffectMode == 2) {
-        // 2) Vibrant color ASCII Art using special characters: . : / \ = + * % # @
+        // 2) ASCII Art: Symbols (. : / \ = + * % # @) or Binary (0 / 1)
+        // True-to-life hue-preserving saturation + vibrance boost OR monochrome ink presets.
         vec2 cellPx = vec2(max(floor(min(uOutRes.x, uOutRes.y) / (96.0 / clamp(uEffectScale, 0.6, 1.7))), 6.0));
         cellPx.y = floor(cellPx.x * 1.32);
         vec2 cellIdx = floor(gl_FragCoord.xy / cellPx);
@@ -809,153 +869,143 @@ void main() {
         vec3 tone = pow(clamp(rawCell / (rawCell + vec3(0.36)), 0.0, 1.0), vec3(1.0 / 2.2));
         float lum = clamp(dot(tone, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
 
-        // Boost color vibrancy per glyph while preserving scene hue
+        // True-to-reality hue-preserving vibrance + saturation bump (no synthetic rainbow floor)
         float maxC = max(tone.r, max(tone.g, tone.b));
         float minC = min(tone.r, min(tone.g, tone.b));
-        vec3 vivid = mix(vec3(lum), tone, 1.85);
-        vivid = max(vivid, vec3(0.0));
-        float peak = max(vivid.r, max(vivid.g, vivid.b));
-        if (peak > 1e-4) {
-            vivid = mix(vivid, vivid / peak, 0.65);
-        }
-        // Subtle neon rainbow floor when scene is nearly monochrome
-        if (maxC - minC < 0.08) {
-            float hueT = fract(lum * 1.7 + dot(cellIdx, vec2(0.031, 0.047)));
-            vec3 synth = 0.55 + 0.45 * cos(6.28318 * (hueT + vec3(0.0, 0.33, 0.67)));
-            vivid = mix(vivid, synth, 0.55);
-        }
+        float sat = maxC - minC;
+        float vibBoost = 1.0 + 0.52 * (1.0 - smoothstep(0.0, 0.85, sat));
+        float satGain = clamp(1.24 * vibBoost, 1.0, 1.85);
+        vec3 trueCol = clamp(mix(vec3(lum), tone, satGain), 0.0, 1.0);
+        // Gentle exposure clarity lift so dark real colors remain distinct on obsidian
+        trueCol = clamp(pow(trueCol, vec3(0.92)) * mix(0.88, 1.18, lum), 0.0, 1.0);
 
         // Map pixel to 5x7 glyph bitmap coordinates (flip Y so row 0 is top)
         int gx = int(floor(cellLocal.x * 5.0));
         int gy = int(floor((1.0 - cellLocal.y) * 7.0));
         float ink = 0.0;
         if (gx >= 0 && gx < 5 && gy >= 0 && gy < 7) {
-            // 10 special-character bitmasks (each row is 5 bits, packed LSB->MSB per row)
-            int charIdx = int(clamp(floor(lum * 10.0), 0.0, 9.0));
             int rowMask = 0;
-            if (charIdx == 0) {
-                // '.'
-                rowMask = (gy == 5) ? 4 : 0;
-            } else if (charIdx == 1) {
-                // ':'
-                rowMask = (gy == 2 || gy == 5) ? 4 : 0;
-            } else if (charIdx == 2) {
-                // '/'
-                rowMask = (gy == 1) ? 1 : (gy == 2) ? 2 : (gy == 3) ? 4 : (gy == 4) ? 8 : (gy == 5) ? 16 : 0;
-            } else if (charIdx == 3) {
-                // '\'
-                rowMask = (gy == 1) ? 16 : (gy == 2) ? 8 : (gy == 3) ? 4 : (gy == 4) ? 2 : (gy == 5) ? 1 : 0;
-            } else if (charIdx == 4) {
-                // '='
-                rowMask = (gy == 2 || gy == 4) ? 31 : 0;
-            } else if (charIdx == 5) {
-                // '+'
-                rowMask = (gy == 3) ? 31 : (gy >= 1 && gy <= 5) ? 4 : 0;
-            } else if (charIdx == 6) {
-                // '*'
-                rowMask = (gy == 1 || gy == 5) ? 21 : (gy == 2 || gy == 4) ? 14 : (gy == 3) ? 31 : 0;
-            } else if (charIdx == 7) {
-                // '%'
-                rowMask = (gy == 1) ? 25 : (gy == 2) ? 26 : (gy == 3) ? 4 : (gy == 4) ? 11 : (gy == 5) ? 19 : 0;
-            } else if (charIdx == 8) {
-                // '#'
-                rowMask = (gy == 2 || gy == 4) ? 31 : (gy >= 1 && gy <= 5) ? 10 : 0;
+            if (uEffectVariant == 1) {
+                // Binary (0 / 1) mode: crisp 5x7 '0' and '1' glyphs driven by luminance + gentle dither
+                float binNoise = fract(sin(dot(cellIdx, vec2(12.9898, 78.233))) * 43758.5453);
+                float score = lum + (binNoise - 0.5) * 0.16;
+                if (lum < 0.05) {
+                    rowMask = 0;
+                } else if (score >= 0.5) {
+                    // '1'
+                    rowMask = (gy == 0) ? 4 : (gy == 1) ? 12 : (gy == 2 || gy == 3 || gy == 4 || gy == 5) ? 4 : (gy == 6) ? 14 : 0;
+                } else {
+                    // '0'
+                    rowMask = (gy == 0 || gy == 6) ? 14 : (gy == 1) ? 17 : (gy == 2) ? 19 : (gy == 3) ? 21 : (gy == 4) ? 25 : (gy == 5) ? 17 : 0;
+                }
             } else {
-                // '@'
-                rowMask = (gy == 0 || gy == 6) ? 14 : (gy == 1 || gy == 5) ? 17 : (gy == 2) ? 23 : (gy == 3) ? 21 : (gy == 4) ? 22 : 0;
+                // Classic 10 special-character density ramp: . : / \ = + * % # @
+                int charIdx = int(clamp(floor(lum * 10.0), 0.0, 9.0));
+                if (charIdx == 0) {
+                    rowMask = (gy == 5) ? 4 : 0;
+                } else if (charIdx == 1) {
+                    rowMask = (gy == 2 || gy == 5) ? 4 : 0;
+                } else if (charIdx == 2) {
+                    rowMask = (gy == 1) ? 1 : (gy == 2) ? 2 : (gy == 3) ? 4 : (gy == 4) ? 8 : (gy == 5) ? 16 : 0;
+                } else if (charIdx == 3) {
+                    rowMask = (gy == 1) ? 16 : (gy == 2) ? 8 : (gy == 3) ? 4 : (gy == 4) ? 2 : (gy == 5) ? 1 : 0;
+                } else if (charIdx == 4) {
+                    rowMask = (gy == 2 || gy == 4) ? 31 : 0;
+                } else if (charIdx == 5) {
+                    rowMask = (gy == 3) ? 31 : (gy >= 1 && gy <= 5) ? 4 : 0;
+                } else if (charIdx == 6) {
+                    rowMask = (gy == 1 || gy == 5) ? 21 : (gy == 2 || gy == 4) ? 14 : (gy == 3) ? 31 : 0;
+                } else if (charIdx == 7) {
+                    rowMask = (gy == 1) ? 25 : (gy == 2) ? 26 : (gy == 3) ? 4 : (gy == 4) ? 11 : (gy == 5) ? 19 : 0;
+                } else if (charIdx == 8) {
+                    rowMask = (gy == 2 || gy == 4) ? 31 : (gy >= 1 && gy <= 5) ? 10 : 0;
+                } else {
+                    rowMask = (gy == 0 || gy == 6) ? 14 : (gy == 1 || gy == 5) ? 17 : (gy == 2) ? 23 : (gy == 3) ? 21 : (gy == 4) ? 22 : 0;
+                }
             }
             ink = float((rowMask >> (4 - gx)) & 1);
         }
-        vec3 bgBed = vec3(0.03, 0.035, 0.05) + vivid * 0.08 * lum;
-        vec3 fgCol = vivid * mix(0.65, 1.35, lum);
-        outc = clamp(mix(bgBed, fgCol, ink), 0.0, 1.0);
-    } else if (uEffectMode == 3) {
-        // 3) Real-time Blob Tracking overlay with bounding brackets, crosshairs & node links
-        vec3 darkFeed = pow(clamp(rgb * effGain / (rgb * effGain + vec3(0.45)), 0.0, 1.0), vec3(1.0 / 2.2));
-        float feedL = dot(darkFeed, vec3(0.2126, 0.7152, 0.0722));
-        // Subtle stylized cool-obsidian camera monitor feed
-        vec3 styled = mix(vec3(feedL * 0.78), darkFeed, 0.42) * vec3(0.86, 0.92, 0.99);
-        float scan = 0.95 + 0.05 * sin(gl_FragCoord.y * 0.85);
-        styled *= scan;
 
-        // Coarse tracking grid in UV space so boxes lock tightly to moving objects
-        vec2 grid = vec2(9.0, 12.0);
-        if (uOutRes.x > uOutRes.y) {
-            grid = vec2(12.0, 9.0);
+        if (uEffectColorMode == 1) {
+            // Monochrome preset ink over pure obsidian black
+            vec3 monoFg = uEffectTint * mix(0.28, 1.05, lum);
+            outc = clamp(mix(vec3(0.0), monoFg, ink), 0.0, 1.0);
+        } else {
+            // True color glyphs over clean deep obsidian bed
+            vec3 bgBed = vec3(0.02, 0.022, 0.026) + trueCol * 0.04 * lum;
+            outc = clamp(mix(bgBed, trueCol, ink), 0.0, 1.0);
         }
-        vec2 gPos = vUv * grid;
-        vec2 cell = floor(gPos);
-        vec2 local = fract(gPos);
-        vec2 invGrid = 1.0 / grid;
+    } else if (uEffectMode == 3) {
+        // 3) Blob Tracking: UNTOUCHED natural camera picture + crisp 1px screen-space overlay
+        //    (1px rectangular bounding boxes, center dots, x/y coord labels, 1px dashed plexus links).
+        float det = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
+        if (abs(det) > 1e-10) {
+            float invDet = 1.0 / det;
+            vec3 overlayCol = uEffectTint;
+            float overlayAlpha = 0.0;
 
-        float bestScore = 0.0;
-        vec2 bestCenter = vec2(-1.0);
-        float cLum = dot(texture(uLinearTex, clamp((cell + 0.5) * invGrid, vec2(0.0), vec2(1.0))).rgb * uLinearScale * effGain, vec3(0.2126, 0.7152, 0.0722));
-        float cNorm = clamp(cLum / (cLum + 0.42), 0.0, 1.0);
-
-        float isLocalMax = 1.0;
-        vec2 linkTo = vec2(-1.0);
-        float secondScore = 0.0;
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                if (dx == 0 && dy == 0) continue;
-                vec2 nCell = cell + vec2(float(dx), float(dy));
-                vec2 nUv = clamp((nCell + 0.5) * invGrid, vec2(0.0), vec2(1.0));
-                float nLum = dot(texture(uLinearTex, nUv).rgb * uLinearScale * effGain, vec3(0.2126, 0.7152, 0.0722));
-                float nNorm = clamp(nLum / (nLum + 0.42), 0.0, 1.0);
-                if (nNorm > cNorm + 0.015) {
-                    isLocalMax = 0.0;
-                }
-                if (nNorm > secondScore) {
-                    secondScore = nNorm;
-                    linkTo = nCell + 0.5;
-                }
-                if (nNorm > bestScore) {
-                    bestScore = nNorm;
-                    bestCenter = nCell + 0.5;
+            // Convert sensor-UV delta to screen-pixel delta accurately across rotation/zoom/crop
+            // 1) 1px dashed straight plexus connecting lines between tracked blob centers
+            int linkN = clamp(uBlobLinkCount, 0, 32);
+            for (int i = 0; i < 32; ++i) {
+                if (i >= linkN) break;
+                vec4 lnk = uBlobLinks[i];
+                vec2 duA = vUv - lnk.xy;
+                vec2 duS = lnk.zw - lnk.xy;
+                vec2 relA = vec2(duA.x * uvDy.y - duA.y * uvDy.x, -duA.x * uvDx.y + duA.y * uvDx.x) * invDet;
+                vec2 segPx = vec2(duS.x * uvDy.y - duS.y * uvDy.x, -duS.x * uvDx.y + duS.y * uvDx.x) * invDet;
+                float segLen = length(segPx);
+                if (segLen > 4.0) {
+                    vec2 dir = segPx / segLen;
+                    float proj = dot(relA, dir);
+                    if (proj >= 0.0 && proj <= segLen) {
+                        float dist = length(relA - dir * proj);
+                        if (dist <= 0.55 && mod(proj, 7.0) < 4.0) {
+                            overlayAlpha = max(overlayAlpha, 0.86);
+                        }
+                    }
                 }
             }
-        }
 
-        vec3 cyan = vec3(0.22, 0.74, 0.97);
-        vec3 amber = vec3(0.96, 0.65, 0.14);
-        outc = styled;
+            // 2) 1px rectangular bounding boxes, tiny center dot, and x/y pixel coordinate labels
+            int blobN = clamp(uBlobCount, 0, 24);
+            for (int i = 0; i < 24; ++i) {
+                if (i >= blobN) break;
+                vec4 b = uBlobBoxes[i];
+                vec2 du = vUv - b.xy;
+                vec2 pxOff = vec2(du.x * uvDy.y - du.y * uvDy.x, -du.x * uvDx.y + du.y * uvDx.x) * invDet;
+                vec2 c1 = vec2(b.z * uvDy.y - b.w * uvDy.x, -b.z * uvDx.y + b.w * uvDx.x) * invDet;
+                vec2 c2 = vec2(b.z * uvDy.y + b.w * uvDy.x, -b.z * uvDx.y - b.w * uvDx.x) * invDet;
+                vec2 halfPx = max(max(abs(c1), abs(c2)), vec2(6.0));
 
-        // Subtle grid hairline inside bright motion/salience zones
-        if (cNorm > 0.34) {
-            float borderThin = step(0.965, max(abs(local.x - 0.5) * 2.0, abs(local.y - 0.5) * 2.0));
-            outc = mix(outc, cyan * 0.65, borderThin * 0.35);
-        }
+                vec2 a = abs(pxOff);
+                // Strictly 1px border (0.5px half-stroke centered on box perimeter)
+                bool onH = (abs(a.y - halfPx.y) <= 0.55 && a.x <= halfPx.x + 0.55);
+                bool onV = (abs(a.x - halfPx.x) <= 0.55 && a.y <= halfPx.y + 0.55);
+                if (onH || onV) {
+                    overlayAlpha = 1.0;
+                }
+                // Tiny crisp center target dot
+                if (length(pxOff) <= 1.6) {
+                    overlayAlpha = 1.0;
+                }
+                // Compact pixel coordinate label right above the top-left edge of the box
+                vec2 lblP = vec2(pxOff.x + halfPx.x, pxOff.y - (halfPx.y + 2.5));
+                if (lblP.x >= 0.0 && lblP.x < 52.0 && lblP.y >= 0.0 && lblP.y < 5.0) {
+                    vec2 boxScreenPx = clamp(gl_FragCoord.xy - pxOff, vec2(0.0), uOutRes);
+                    int coordX = int(boxScreenPx.x + 0.5);
+                    int coordY = int(max(uOutRes.y - boxScreenPx.y, 0.0) + 0.5);
+                    float txt = drawCoordLabel(lblP, coordX, coordY);
+                    if (txt > 0.5) {
+                        overlayAlpha = 1.0;
+                    }
+                }
+            }
 
-        // Draw crisp tracking box brackets + center crosshair on detected salient blobs
-        float blobThresh = mix(0.62, 0.30, clamp(uEffectContrast, 0.0, 1.0));
-        if (cNorm > blobThresh && isLocalMax > 0.5) {
-            vec2 d = abs(local - 0.5);
-            float onEdge = step(0.41, max(d.x, d.y)) * step(max(d.x, d.y), 0.465);
-            float inCorner = step(0.24, min(d.x, d.y));
-            float bracket = onEdge * inCorner;
-            float crossH = step(d.y, 0.025) * step(d.x, 0.16);
-            float crossV = step(d.x, 0.025) * step(d.y, 0.16);
-            float dotC = step(length(d), 0.045);
-            vec3 tagCol = (cNorm > blobThresh + 0.22) ? amber : cyan;
-            float glowFill = smoothstep(0.48, 0.0, length(d)) * 0.18;
-            outc += tagCol * glowFill;
-            outc = mix(outc, tagCol, clamp(bracket + crossH + crossV + dotC, 0.0, 1.0));
+            if (overlayAlpha > 0.0) {
+                outc = mix(outc, overlayCol, overlayAlpha);
+            }
         }
-
-        // Connect neighboring active blobs with a crisp diagonal tracker vector
-        if (bestScore > 0.52 && cNorm > 0.44) {
-            vec2 p0 = cell + 0.5;
-            vec2 seg = bestCenter - p0;
-            float segLen = max(length(seg), 1e-4);
-            vec2 dir = seg / segLen;
-            vec2 rel = gPos - p0;
-            float proj = clamp(dot(rel, dir), 0.0, segLen);
-            float dist = length(rel - dir * proj);
-            float line = smoothstep(0.032, 0.012, dist);
-            outc = mix(outc, amber * 0.85, line * 0.72);
-        }
-        outc = clamp(outc, 0.0, 1.0);
     }
 
     if (uScopes == 1) {
@@ -1487,6 +1537,12 @@ void FilmRenderer::cacheUniforms() {
     uComp_.effectScale = loc(compositeProg_, "uEffectScale");
     uComp_.effectContrast = loc(compositeProg_, "uEffectContrast");
     uComp_.effectTint = loc(compositeProg_, "uEffectTint");
+    uComp_.effectVariant = loc(compositeProg_, "uEffectVariant");
+    uComp_.effectColorMode = loc(compositeProg_, "uEffectColorMode");
+    uComp_.blobCount = loc(compositeProg_, "uBlobCount");
+    uComp_.blobBoxes = loc(compositeProg_, "uBlobBoxes[0]");
+    uComp_.blobLinkCount = loc(compositeProg_, "uBlobLinkCount");
+    uComp_.blobLinks = loc(compositeProg_, "uBlobLinks[0]");
 }
 
 void FilmRenderer::releaseFbos() {
@@ -1997,6 +2053,157 @@ void FilmRenderer::runFilmAnalysisPasses(const LookParams& look, bool syncKeyRea
                     smoothedKeyEv_ += (rawKeyEv - smoothedKeyEv_) * 0.28f;
                 }
                 filmScale_ = std::pow(2.0f, smoothedKeyEv_ + look.filmEvOffset);
+
+                // Extract dual-polarity salient blob bounding boxes & plexus links for Blob Tracking
+                if (look.effectMode == 3) {
+                    float lumaGrid[count];
+                    for (int i = 0; i < count; ++i) {
+                        float norm = (float(buf[i * 4]) + float(buf[i * 4 + 1]) / 255.0f) / 255.0f;
+                        lumaGrid[i] = norm * 8.0f;
+                    }
+                    // Detect both bright-on-dark (jellyfish) and dark-on-bright (flying birds)
+                    float salience[count];
+                    for (int i = 0; i < count; ++i) {
+                        salience[i] = std::fabs(lumaGrid[i] - meanLuma) / std::max(meanLuma, 0.04f);
+                    }
+                    // Higher sensitivity lowers the minimum contrast threshold
+                    const float sens = std::clamp(look.effectContrast, 0.0f, 1.0f);
+                    const float minSalience = 0.72f - sens * 0.56f;
+                    struct Cand { float score; int x; int y; float cx; float cy; float hw; float hh; };
+                    std::vector<Cand> cands;
+                    cands.reserve(48);
+                    for (int y = 0; y < kKeyH; ++y) {
+                        for (int x = 0; x < kKeyW; ++x) {
+                            const int idx = y * kKeyW + x;
+                            const float s = salience[idx];
+                            if (s < minSalience) continue;
+                            bool isPeak = true;
+                            for (int dy = -1; dy <= 1 && isPeak; ++dy) {
+                                for (int dx = -1; dx <= 1; ++dx) {
+                                    if (dx == 0 && dy == 0) continue;
+                                    int nx = x + dx, ny = y + dy;
+                                    if (nx < 0 || nx >= kKeyW || ny < 0 || ny >= kKeyH) continue;
+                                    if (salience[ny * kKeyW + nx] > s + 0.02f) { isPeak = false; break; }
+                                }
+                            }
+                            if (!isPeak) continue;
+                            // Estimate tight variable box size from active neighboring cells
+                            float sumW = s, sumX = s * (x + 0.5f), sumY = s * (y + 0.5f);
+                            int minX = x, maxX = x, minY = y, maxY = y;
+                            const float spreadThr = s * 0.52f;
+                            for (int dy = -1; dy <= 1; ++dy) {
+                                for (int dx = -1; dx <= 1; ++dx) {
+                                    if (dx == 0 && dy == 0) continue;
+                                    int nx = x + dx, ny = y + dy;
+                                    if (nx < 0 || nx >= kKeyW || ny < 0 || ny >= kKeyH) continue;
+                                    float ns = salience[ny * kKeyW + nx];
+                                    if (ns >= spreadThr) {
+                                        sumW += ns * 0.65f;
+                                        sumX += ns * 0.65f * (nx + 0.5f);
+                                        sumY += ns * 0.65f * (ny + 0.5f);
+                                        minX = std::min(minX, nx);
+                                        maxX = std::max(maxX, nx);
+                                        minY = std::min(minY, ny);
+                                        maxY = std::max(maxY, ny);
+                                    }
+                                }
+                            }
+                            float cx = (sumX / std::max(sumW, 1e-4f)) / float(kKeyW);
+                            float cy = (sumY / std::max(sumW, 1e-4f)) / float(kKeyH);
+                            float hw = std::clamp(0.5f * float(maxX - minX + 0.9f) / float(kKeyW), 0.024f, 0.14f);
+                            float hh = std::clamp(0.5f * float(maxY - minY + 0.9f) / float(kKeyH), 0.028f, 0.16f);
+                            cands.push_back({s, x, y, cx, cy, hw, hh});
+                        }
+                    }
+                    std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
+                        return a.score > b.score;
+                    });
+                    const int desired = std::clamp(look.blobMaxCount, 2, kMaxBlobs);
+                    const int newCount = std::min(desired, static_cast<int>(cands.size()));
+                    float nextBoxes[kMaxBlobs * 4] = {};
+                    for (int i = 0; i < newCount; ++i) {
+                        float cx = cands[i].cx, cy = cands[i].cy, hw = cands[i].hw, hh = cands[i].hh;
+                        // Gentle proximity-based temporal smoothing so boxes glide cleanly
+                        if (hasBlobHistory_ && !syncKeyRead) {
+                            int match = -1;
+                            float bestD = 0.08f * 0.08f;
+                            for (int j = 0; j < blobCount_; ++j) {
+                                float dx = blobBoxes_[j * 4] - cx;
+                                float dy = blobBoxes_[j * 4 + 1] - cy;
+                                float d2 = dx * dx + dy * dy;
+                                if (d2 < bestD) { bestD = d2; match = j; }
+                            }
+                            if (match >= 0) {
+                                const float alpha = 0.35f;
+                                cx = blobBoxes_[match * 4] + (cx - blobBoxes_[match * 4]) * alpha;
+                                cy = blobBoxes_[match * 4 + 1] + (cy - blobBoxes_[match * 4 + 1]) * alpha;
+                                hw = blobBoxes_[match * 4 + 2] + (hw - blobBoxes_[match * 4 + 2]) * alpha;
+                                hh = blobBoxes_[match * 4 + 3] + (hh - blobBoxes_[match * 4 + 3]) * alpha;
+                            }
+                        }
+                        nextBoxes[i * 4] = cx;
+                        nextBoxes[i * 4 + 1] = cy;
+                        nextBoxes[i * 4 + 2] = hw;
+                        nextBoxes[i * 4 + 3] = hh;
+                    }
+                    blobCount_ = newCount;
+                    std::copy(nextBoxes, nextBoxes + kMaxBlobs * 4, blobBoxes_);
+                    hasBlobHistory_ = (newCount > 0);
+
+                    // Build clean spanning-tree + light cross-link plexus graph
+                    blobLinkCount_ = 0;
+                    if (blobCount_ >= 2) {
+                        bool visited[kMaxBlobs] = {};
+                        visited[0] = true;
+                        for (int step = 1; step < blobCount_ && blobLinkCount_ < kMaxBlobLinks; ++step) {
+                            int bestU = -1, bestV = -1;
+                            float bestD2 = 1e9f;
+                            for (int u = 0; u < blobCount_; ++u) {
+                                if (!visited[u]) continue;
+                                for (int v = 0; v < blobCount_; ++v) {
+                                    if (visited[v]) continue;
+                                    float dx = blobBoxes_[u * 4] - blobBoxes_[v * 4];
+                                    float dy = blobBoxes_[u * 4 + 1] - blobBoxes_[v * 4 + 1];
+                                    float d2 = dx * dx + dy * dy;
+                                    if (d2 < bestD2) { bestD2 = d2; bestU = u; bestV = v; }
+                                }
+                            }
+                            if (bestU >= 0 && bestV >= 0) {
+                                visited[bestV] = true;
+                                int li = blobLinkCount_++;
+                                blobLinks_[li * 4] = blobBoxes_[bestU * 4];
+                                blobLinks_[li * 4 + 1] = blobBoxes_[bestU * 4 + 1];
+                                blobLinks_[li * 4 + 2] = blobBoxes_[bestV * 4];
+                                blobLinks_[li * 4 + 3] = blobBoxes_[bestV * 4 + 1];
+                            }
+                        }
+                        // Add a few short secondary plexus triangles matching the reference network
+                        for (int u = 0; u < blobCount_ && blobLinkCount_ < std::min(kMaxBlobLinks, blobCount_ + 4); ++u) {
+                            int bestV = -1;
+                            float bestD2 = 0.22f * 0.22f;
+                            for (int v = u + 2; v < blobCount_; ++v) {
+                                float dx = blobBoxes_[u * 4] - blobBoxes_[v * 4];
+                                float dy = blobBoxes_[u * 4 + 1] - blobBoxes_[v * 4 + 1];
+                                float d2 = dx * dx + dy * dy;
+                                if (d2 < bestD2 && d2 > 0.04f * 0.04f) {
+                                    bestD2 = d2;
+                                    bestV = v;
+                                }
+                            }
+                            if (bestV >= 0) {
+                                int li = blobLinkCount_++;
+                                blobLinks_[li * 4] = blobBoxes_[u * 4];
+                                blobLinks_[li * 4 + 1] = blobBoxes_[u * 4 + 1];
+                                blobLinks_[li * 4 + 2] = blobBoxes_[bestV * 4];
+                                blobLinks_[li * 4 + 3] = blobBoxes_[bestV * 4 + 1];
+                            }
+                        }
+                    }
+                } else {
+                    blobCount_ = 0;
+                    blobLinkCount_ = 0;
+                    hasBlobHistory_ = false;
+                }
             };
 
             const bool sampleNow = syncKeyRead || !hasKeyHistory_ || ((frameCounter_ % 3u) == 0u);
@@ -2208,6 +2415,20 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
     glUniform1f(uComp_.effectScale, look.effectScale);
     glUniform1f(uComp_.effectContrast, look.effectContrast);
     glUniform3f(uComp_.effectTint, look.effectTint[0], look.effectTint[1], look.effectTint[2]);
+    glUniform1i(uComp_.effectVariant, look.effectVariant);
+    glUniform1i(uComp_.effectColorMode, look.effectColorMode);
+    const int uploadBlobs = (look.effectMode == 3)
+        ? std::min(blobCount_, std::clamp(look.blobMaxCount, 2, kMaxBlobs))
+        : 0;
+    glUniform1i(uComp_.blobCount, uploadBlobs);
+    if (uploadBlobs > 0 && uComp_.blobBoxes >= 0) {
+        glUniform4fv(uComp_.blobBoxes, uploadBlobs, blobBoxes_);
+    }
+    const int uploadLinks = (look.effectMode == 3) ? std::min(blobLinkCount_, kMaxBlobLinks) : 0;
+    glUniform1i(uComp_.blobLinkCount, uploadLinks);
+    if (uploadLinks > 0 && uComp_.blobLinks >= 0) {
+        glUniform4fv(uComp_.blobLinks, uploadLinks, blobLinks_);
+    }
 
     glDrawElements(GL_TRIANGLES, meshIndexCount_, GL_UNSIGNED_SHORT, nullptr);
     glBindVertexArray(0);

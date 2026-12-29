@@ -2668,6 +2668,9 @@ class Camera2Engine @Inject constructor(
                 effectTintR = params.effectTintR,
                 effectTintG = params.effectTintG,
                 effectTintB = params.effectTintB,
+                effectVariant = params.effectVariant,
+                effectColorMode = params.effectColorMode,
+                blobMaxCount = params.blobMaxCount,
             )
             if (pushLut) {
                 lastFilmLutBytes?.let { bytes ->

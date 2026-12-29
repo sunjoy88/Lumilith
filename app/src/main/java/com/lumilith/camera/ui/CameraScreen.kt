@@ -223,6 +223,12 @@ fun CameraScreen(viewModel: MainViewModel) {
     }
     val activeStockIsEffect = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK &&
         activeStock?.group.equals("EFFECTS", ignoreCase = true)
+    val lastFilmName = remember(settings.lastFilmStockKey) {
+        viewModel.filmStocks.firstOrNull { it.key == settings.lastFilmStockKey }?.name
+    }
+    val lastEffectName = remember(settings.lastEffectKey) {
+        viewModel.filmStocks.firstOrNull { it.key == settings.lastEffectKey }?.name
+    }
 
     val activeSensor = remember(sensors, settings.sensorId) {
         sensors.firstOrNull { it.id == settings.sensorId } ?: sensors.firstOrNull()
@@ -264,10 +270,12 @@ fun CameraScreen(viewModel: MainViewModel) {
         }
     }
 
+    var prevActiveStockIsEffect by remember { mutableStateOf(activeStockIsEffect) }
     LaunchedEffect(activeStockIsEffect) {
-        if (!activeStockIsEffect) {
+        if (prevActiveStockIsEffect && !activeStockIsEffect) {
             effectCustomizerOpen = false
         }
+        prevActiveStockIsEffect = activeStockIsEffect
     }
 
     LaunchedEffect(zoomExpanded, zoomDragging, uiZoomRatio) {
@@ -395,6 +403,26 @@ fun CameraScreen(viewModel: MainViewModel) {
             featureMenuOpen = false
             activeProDial = ProDialTarget.NONE
             effectCustomizerOpen = !effectCustomizerOpen
+        }
+    }
+    val quickSelectFilmOrFx: (Boolean) -> Unit = { toEffect ->
+        activeTopStrip = ActiveTopStrip.NONE
+        zoomExpanded = false
+        dollySheetOpen = false
+        featureMenuOpen = false
+        activeProDial = ProDialTarget.NONE
+        if (toEffect) {
+            if (activeStockIsEffect) {
+                effectCustomizerOpen = !effectCustomizerOpen
+            } else {
+                effectCustomizerOpen = true
+                viewModel.quickToggleFilmEffect(toEffect = true)
+            }
+        } else {
+            effectCustomizerOpen = false
+            if (activeStockIsEffect || settings.colorPipelineMode != ColorPipelineMode.FILM_STOCK) {
+                viewModel.quickToggleFilmEffect(toEffect = false)
+            }
         }
     }
     val handleShutterOrRecord: () -> Unit = {
@@ -551,12 +579,16 @@ fun CameraScreen(viewModel: MainViewModel) {
                         isCapturingPhoto = isCapturingPhoto,
                         settings = settings,
                         activeStock = activeStock,
+                        activeStockIsEffect = activeStockIsEffect,
+                        lastFilmName = lastFilmName,
+                        lastEffectName = lastEffectName,
                         effectCustomizerOpen = effectCustomizerOpen,
                         stackedThumbs = stackedThumbs,
                         zoomTopology = zoomTopology,
                         uiZoomRatio = uiZoomRatio,
                         equivFocalMm = equivFocalMm,
                         onOpenFilmShelf = openFilmShelf,
+                        onQuickSelectFilmOrFx = quickSelectFilmOrFx,
                         onToggleEffectCustomizer = toggleEffectCustomizer,
                         onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
                         onZoomCommit = { viewModel.setZoomFromSlider(it, commitSensor = true) },
@@ -684,6 +716,8 @@ fun CameraScreen(viewModel: MainViewModel) {
                         activeProDial = activeProDial,
                         activeStock = activeStock,
                         activeStockIsEffect = activeStockIsEffect,
+                        lastFilmName = lastFilmName,
+                        lastEffectName = lastEffectName,
                         effectCustomizerOpen = effectCustomizerOpen,
                         stackedThumbs = stackedThumbs,
                         zoomTopology = zoomTopology,
@@ -706,6 +740,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onSetFocusDiopters = { d, commit -> viewModel.setManualFocusDiopters(d, commit) },
                         onFixedApertureInfo = fixedApertureNotice,
                         onUpdateEffectCustomization = { viewModel.updateEffectCustomization(it) },
+                        onQuickSelectFilmOrFx = quickSelectFilmOrFx,
                         onToggleEffectCustomizer = toggleEffectCustomizer,
                         onCloseEffectCustomizer = { effectCustomizerOpen = false },
                         onOpenFilmShelf = openFilmShelf,
@@ -1865,6 +1900,8 @@ private fun K1000PortraitThumbDeck(
     activeProDial: ProDialTarget,
     activeStock: com.lumilith.domain.FilmStock?,
     activeStockIsEffect: Boolean,
+    lastFilmName: String?,
+    lastEffectName: String?,
     effectCustomizerOpen: Boolean,
     stackedThumbs: List<Bitmap?>,
     zoomTopology: com.lumilith.camera.OpticalZoomMapper.ZoomTopology,
@@ -1884,6 +1921,7 @@ private fun K1000PortraitThumbDeck(
     onSetFocusDiopters: (Float?, Boolean) -> Unit,
     onFixedApertureInfo: () -> Unit,
     onUpdateEffectCustomization: ((EffectCustomization) -> EffectCustomization) -> Unit,
+    onQuickSelectFilmOrFx: (Boolean) -> Unit,
     onToggleEffectCustomizer: () -> Unit,
     onCloseEffectCustomizer: () -> Unit,
     onOpenFilmShelf: () -> Unit,
@@ -2025,18 +2063,30 @@ private fun K1000PortraitThumbDeck(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    K1000FilmCanisterButton(
-                        settings = settings,
-                        activeStock = activeStock,
-                        expanded = false,
-                        onClick = onOpenFilmShelf,
-                        buttonSize = 76.dp,
-                        onCustomizeEffect = if (activeStockIsEffect) onToggleEffectCustomizer else null,
-                        customizeExpanded = effectCustomizerOpen,
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            onFilmBounds(coords.boundsInRoot())
-                        },
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        K1000FilmFxTogglePill(
+                            isEffectActive = activeStockIsEffect,
+                            lastFilmName = lastFilmName,
+                            lastEffectName = lastEffectName,
+                            onSelectFilm = { onQuickSelectFilmOrFx(false) },
+                            onSelectFx = { onQuickSelectFilmOrFx(true) },
+                        )
+                        K1000FilmCanisterButton(
+                            settings = settings,
+                            activeStock = activeStock,
+                            expanded = false,
+                            onClick = onOpenFilmShelf,
+                            buttonSize = 76.dp,
+                            onCustomizeEffect = if (activeStockIsEffect) onToggleEffectCustomizer else null,
+                            customizeExpanded = effectCustomizerOpen,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                onFilmBounds(coords.boundsInRoot())
+                            },
+                        )
+                    }
                 }
 
                 Box(
@@ -2081,12 +2131,16 @@ private fun K1000LandscapeThumbGrip(
     isCapturingPhoto: Boolean,
     settings: CaptureSettings,
     activeStock: com.lumilith.domain.FilmStock?,
+    activeStockIsEffect: Boolean,
+    lastFilmName: String?,
+    lastEffectName: String?,
     effectCustomizerOpen: Boolean,
     stackedThumbs: List<Bitmap?>,
     zoomTopology: com.lumilith.camera.OpticalZoomMapper.ZoomTopology,
     uiZoomRatio: Float,
     equivFocalMm: Int,
     onOpenFilmShelf: () -> Unit,
+    onQuickSelectFilmOrFx: (Boolean) -> Unit,
     onToggleEffectCustomizer: () -> Unit,
     onZoomDrag: (Float) -> Unit,
     onZoomCommit: (Float) -> Unit,
@@ -2119,19 +2173,28 @@ private fun K1000LandscapeThumbGrip(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceEvenly,
         ) {
-            K1000FilmCanisterButton(
-                settings = settings,
-                activeStock = activeStock,
-                expanded = false,
-                onClick = onOpenFilmShelf,
-                buttonSize = sideBtnSize,
-                onCustomizeEffect = if (settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK && activeStock?.group.equals("EFFECTS", ignoreCase = true)) {
-                    onToggleEffectCustomizer
-                } else {
-                    null
-                },
-                customizeExpanded = effectCustomizerOpen,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                K1000FilmFxTogglePill(
+                    isEffectActive = activeStockIsEffect,
+                    lastFilmName = lastFilmName,
+                    lastEffectName = lastEffectName,
+                    onSelectFilm = { onQuickSelectFilmOrFx(false) },
+                    onSelectFx = { onQuickSelectFilmOrFx(true) },
+                    compact = true,
+                )
+                K1000FilmCanisterButton(
+                    settings = settings,
+                    activeStock = activeStock,
+                    expanded = false,
+                    onClick = onOpenFilmShelf,
+                    buttonSize = sideBtnSize,
+                    onCustomizeEffect = if (activeStockIsEffect) onToggleEffectCustomizer else null,
+                    customizeExpanded = effectCustomizerOpen,
+                )
+            }
 
             K1000PrimeLensPill(
                 topology = zoomTopology,
