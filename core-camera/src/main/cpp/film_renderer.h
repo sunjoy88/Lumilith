@@ -163,6 +163,7 @@ private:
         GLint logProfile = -1, scopes = -1, falseColor = -1;
         GLint zebras = -1, zebraHi = -1, peaking = -1, peakGain = -1;
         GLint effectMode = -1;
+        GLint effectScale = -1, effectContrast = -1, effectTint = -1;
     } uComp_;
 
     bool ready_ = false;

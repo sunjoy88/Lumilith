@@ -163,6 +163,17 @@ class FilmRepository @Inject constructor(
         val filmOn = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK
         val effectMode = effectModeForKey(stock.key)
         val isEffect = effectMode != 0
+        val fx = settings.effectCustomization
+        val effectiveScale = when (effectMode) {
+            1 -> fx.ditherDotScale
+            2 -> 0.65f + fx.secondaryParam * 0.95f
+            3 -> 0.45f + fx.secondaryParam * 0.75f
+            else -> 1.0f
+        }
+        val effectiveContrast = when (effectMode) {
+            1 -> fx.ditherContrast
+            else -> fx.secondaryParam
+        }
         return FilmLookParams(
             enabled = filmOn,
             isCineonFilmPipeline = !isEffect,
@@ -192,6 +203,11 @@ class FilmRepository @Inject constructor(
             dateStampText = dateStampText,
             warmBias = settings.wbWarmthOffset,
             effectMode = if (filmOn) effectMode else 0,
+            effectScale = effectiveScale,
+            effectContrast = effectiveContrast,
+            effectTintR = fx.ditherColor.r,
+            effectTintG = fx.ditherColor.g,
+            effectTintB = fx.ditherColor.b,
         )
     }
 
@@ -302,7 +318,7 @@ class FilmRepository @Inject constructor(
                 process = "FX",
                 kind = "GPU",
                 group = "EFFECTS",
-                desc = "Crisp 8x8 ordered Bayer matrix color dithering with editorial contrast.",
+                desc = "Fine high-contrast monochrome stipple dithering with selectable retro ink presets.",
                 boxIso = 100,
                 balanceKelvin = 5500,
                 slide = false,

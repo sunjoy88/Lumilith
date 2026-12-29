@@ -289,6 +289,8 @@ private sealed class ShelfEntry(val id: String) {
     data class CustomLut(val name: String) : ShelfEntry("clut:$name")
 }
 
+private enum class ShelfSection { FILM, EFFECTS }
+
 private val SHELF_TABS = listOf(
     FilmCategory.ALL,
     FilmCategory.FAVORITES,
@@ -297,7 +299,6 @@ private val SHELF_TABS = listOf(
     FilmCategory.SLIDE,
     FilmCategory.BW,
     FilmCategory.VIDEO_LUT,
-    FilmCategory.EFFECTS,
     FilmCategory.SPEC,
 )
 
@@ -394,11 +395,19 @@ fun FilmShelfSheet(
         }
     }
 
+    val currentStockIsEffect = remember(settings.colorPipelineMode, settings.filmStockKey, viewModel.filmStocks) {
+        settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK &&
+            viewModel.filmStocks.firstOrNull { it.key == settings.filmStockKey }
+                ?.group.equals("EFFECTS", ignoreCase = true)
+    }
+    var selectedSection by remember {
+        mutableStateOf(if (currentStockIsEffect) ShelfSection.EFFECTS else ShelfSection.FILM)
+    }
     var selectedCategory by remember {
         mutableStateOf(
             when {
                 settings.colorPipelineMode == ColorPipelineMode.PRO_LOG -> FilmCategory.VIDEO_LUT
-                settings.filmStockKey in favorites -> FilmCategory.FAVORITES
+                settings.filmStockKey in favorites && !currentStockIsEffect -> FilmCategory.FAVORITES
                 else -> FilmCategory.ALL
             },
         )
@@ -418,10 +427,16 @@ fun FilmShelfSheet(
         }
     }
 
-    val entries = remember(selectedCategory, searchQuery, searchOpen, favorites, lutNames, viewModel.filmStocks) {
+    val entries = remember(selectedSection, selectedCategory, searchQuery, searchOpen, favorites, lutNames, viewModel.filmStocks) {
+        if (selectedSection == ShelfSection.EFFECTS) {
+            return@remember viewModel.filmStocks
+                .filter { it.group.equals("EFFECTS", ignoreCase = true) }
+                .map { ShelfEntry.Stock(it) }
+        }
         val q = searchQuery.trim().lowercase(Locale.US)
         val searching = searchOpen && q.isNotEmpty()
         val stockEntries = viewModel.filmStocks
+            .filter { !it.group.equals("EFFECTS", ignoreCase = true) }
             .filter { stock ->
                 if (searching) {
                     stock.fullName.lowercase(Locale.US).contains(q) ||
@@ -437,7 +452,7 @@ fun FilmShelfSheet(
                         FilmCategory.CINE -> stock.group.equals("CINE", ignoreCase = true)
                         FilmCategory.SLIDE -> stock.group.equals("SLIDE", ignoreCase = true)
                         FilmCategory.BW -> stock.group.equals("B&W", ignoreCase = true)
-                        FilmCategory.EFFECTS -> stock.group.equals("EFFECTS", ignoreCase = true)
+                        FilmCategory.EFFECTS -> false
                         FilmCategory.SPEC -> stock.group.equals("SPEC", ignoreCase = true)
                         FilmCategory.VIDEO_LUT -> false
                     }
@@ -468,7 +483,10 @@ fun FilmShelfSheet(
             selectedCategory == FilmCategory.VIDEO_LUT -> videoEntries
             selectedCategory == FilmCategory.SPEC -> stockEntries + customEntries
             selectedCategory == FilmCategory.FAVORITES -> {
-                stockEntries.ifEmpty { viewModel.filmStocks.take(8).map { ShelfEntry.Stock(it) } }
+                stockEntries.ifEmpty {
+                    viewModel.filmStocks.filter { !it.group.equals("EFFECTS", ignoreCase = true) }
+                        .take(8).map { ShelfEntry.Stock(it) }
+                }
             }
             selectedCategory == FilmCategory.ALL -> stockEntries + videoEntries + customEntries
             else -> stockEntries
@@ -626,6 +644,52 @@ fun FilmShelfSheet(
                         tint = Color.White,
                         modifier = Modifier.size(22.dp),
                     )
+                }
+
+                // Top-level FILM | EFFECTS mode switcher matching the recessed-glass zoom pill
+                RecessedGaugeWell(
+                    modifier = Modifier.height(34.dp),
+                    radius = 999.dp,
+                    borderColor = Color.Transparent,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(ShelfSection.FILM to "FILM", ShelfSection.EFFECTS to "EFFECTS").forEach { (section, label) ->
+                            val active = selectedSection == section
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (active) K1000WarmAmber else Color.Transparent)
+                                    .clickable(role = Role.Tab) {
+                                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                        if (searchOpen) {
+                                            searchQuery = ""
+                                            searchOpen = false
+                                        }
+                                        selectedSection = section
+                                    }
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                androidx.compose.material3.Text(
+                                    text = label,
+                                    color = if (active) K1000OnWarmAmber else K1000MutedInk,
+                                    fontSize = 10.sp,
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    letterSpacing = 0.7.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 val pillShape = RoundedCornerShape(999.dp)
@@ -919,12 +983,45 @@ fun FilmShelfSheet(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         when (entry) {
-                                            is ShelfEntry.Stock -> FilmCanisterArtwork(
-                                                stock = entry.stock,
-                                                selectedGlow = isCentered,
-                                                showLeader = true,
-                                                modifier = Modifier.fillMaxWidth().height(if (isLandscape) 84.dp else 104.dp),
-                                            )
+                                            is ShelfEntry.Stock -> {
+                                                if (entry.stock.group.equals("EFFECTS", ignoreCase = true)) {
+                                                    val fxTint = when (entry.stock.key) {
+                                                        "fx_dither" -> Color(settings.effectCustomization.ditherColor.hex)
+                                                        else -> if (isCentered) K1000GoldenYellow else K1000EngravedWhite
+                                                    }
+                                                    RecessedGaugeWell(
+                                                        modifier = Modifier.size(if (isLandscape) 72.dp else 84.dp),
+                                                        radius = 20.dp,
+                                                        borderColor = if (isCentered) K1000WarmAmber else K1000Outline,
+                                                    ) {
+                                                        Column(
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                        ) {
+                                                            EffectLineIcon(
+                                                                effectKey = entry.stock.key,
+                                                                tint = fxTint,
+                                                                modifier = Modifier.size(if (isLandscape) 34.dp else 42.dp),
+                                                            )
+                                                            androidx.compose.material3.Text(
+                                                                text = "FX",
+                                                                color = if (isCentered) K1000WarmAmber else K1000MutedInk,
+                                                                fontSize = 8.sp,
+                                                                fontFamily = JetBrainsMono,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                letterSpacing = 0.8.sp,
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    FilmCanisterArtwork(
+                                                        stock = entry.stock,
+                                                        selectedGlow = isCentered,
+                                                        showLeader = true,
+                                                        modifier = Modifier.fillMaxWidth().height(if (isLandscape) 84.dp else 104.dp),
+                                                    )
+                                                }
+                                            }
                                             is ShelfEntry.VideoLut, is ShelfEntry.CustomLut -> StockFilmCanisterIcon(
                                                 selectedGlow = isCentered,
                                                 tint = if (isCentered) K1000GoldenYellow else Color(0xFFBDC2CA),
@@ -1252,7 +1349,32 @@ fun FilmShelfSheet(
                     }
                 }
 
-                // Bottom Wider 48dp Scrollable Pill Category Tabs + Search Icon
+                // Bottom category tabs shown for FILM; clean FX label shown for EFFECTS
+                if (selectedSection == ShelfSection.EFFECTS) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        RecessedGaugeWell(
+                            modifier = Modifier.height(38.dp),
+                            radius = 999.dp,
+                            borderColor = Color.Transparent,
+                        ) {
+                            androidx.compose.material3.Text(
+                                text = "GPU EFFECTS · LIVE CUSTOMIZER BELOW ICON",
+                                color = K1000MutedInk,
+                                fontSize = 9.5.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.7.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1335,6 +1457,7 @@ fun FilmShelfSheet(
                             modifier = Modifier.size(19.dp),
                         )
                     }
+                }
                 }
             }
         }

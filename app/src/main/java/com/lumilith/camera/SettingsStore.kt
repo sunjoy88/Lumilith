@@ -5,6 +5,8 @@ import com.lumilith.domain.CaptureMode
 import com.lumilith.domain.CaptureSettings
 import com.lumilith.domain.ColorPipelineMode
 import com.lumilith.domain.DateStampFormat
+import com.lumilith.domain.DitherColorPreset
+import com.lumilith.domain.EffectCustomization
 import com.lumilith.domain.ExposureSettings
 import com.lumilith.domain.FlashMode
 import com.lumilith.domain.GrainLevel
@@ -215,6 +217,12 @@ class SettingsStore @Inject constructor(
             put("aperture", s.exposure.aperture.toDouble())
         })
         put("proModeEnabled", s.proModeEnabled)
+        put("effectCustomization", JSONObject().apply {
+            put("ditherColor", s.effectCustomization.ditherColor.name)
+            put("ditherDotScale", s.effectCustomization.ditherDotScale.toDouble())
+            put("ditherContrast", s.effectCustomization.ditherContrast.toDouble())
+            put("secondaryParam", s.effectCustomization.secondaryParam.toDouble())
+        })
         put("focusDiopters", s.focusDiopters.toDouble())
         put("processing", JSONObject().apply {
             put("noiseReduction", s.processing.noiseReduction)
@@ -263,6 +271,7 @@ class SettingsStore @Inject constructor(
     private fun read(o: JSONObject): CaptureSettings {
         val defaults = CaptureSettings()
         val exp = o.optJSONObject("exposure")
+        val fx = o.optJSONObject("effectCustomization")
         val proc = o.optJSONObject("processing")
         val wm = o.optJSONObject("watermark")
         return CaptureSettings(
@@ -351,6 +360,23 @@ class SettingsStore @Inject constructor(
                 defaults.stabilizationMode
             },
             proModeEnabled = o.optBoolean("proModeEnabled", defaults.proModeEnabled),
+            effectCustomization = EffectCustomization(
+                ditherColor = runCatching {
+                    DitherColorPreset.valueOf(fx?.optString("ditherColor").orEmpty())
+                }.getOrDefault(defaults.effectCustomization.ditherColor),
+                ditherDotScale = fx?.optDouble(
+                    "ditherDotScale",
+                    defaults.effectCustomization.ditherDotScale.toDouble(),
+                )?.toFloat()?.coerceIn(0.6f, 2.5f) ?: defaults.effectCustomization.ditherDotScale,
+                ditherContrast = fx?.optDouble(
+                    "ditherContrast",
+                    defaults.effectCustomization.ditherContrast.toDouble(),
+                )?.toFloat()?.coerceIn(0f, 1f) ?: defaults.effectCustomization.ditherContrast,
+                secondaryParam = fx?.optDouble(
+                    "secondaryParam",
+                    defaults.effectCustomization.secondaryParam.toDouble(),
+                )?.toFloat()?.coerceIn(0f, 1f) ?: defaults.effectCustomization.secondaryParam,
+            ),
             watermark = WatermarkSettings(
                 enabled = wm?.optBoolean("enabled", defaults.watermark.enabled) ?: defaults.watermark.enabled,
                 theme = runCatching { WatermarkTheme.valueOf(wm?.optString("theme").orEmpty()) }

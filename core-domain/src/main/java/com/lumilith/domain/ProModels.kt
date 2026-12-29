@@ -134,6 +134,32 @@ data class WatermarkSettings(
     val showFilmStock: Boolean = true,
 )
 
+/** Monochrome ink presets for the high-contrast stipple Dither GPU effect. */
+enum class DitherColorPreset(
+    val label: String,
+    val r: Float,
+    val g: Float,
+    val b: Float,
+    val hex: Long,
+) {
+    WHITE("B&W", 0.98f, 0.98f, 0.96f, 0xFFF9F9F5),
+    AMBER("AMBER", 0.98f, 0.67f, 0.14f, 0xFFFAAA24),
+    GREEN("GREEN", 0.24f, 0.94f, 0.45f, 0xFF3DF073),
+    CYAN("CYAN", 0.22f, 0.85f, 0.98f, 0xFF38D9FA),
+    RED("RED", 0.94f, 0.27f, 0.20f, 0xFFF04533),
+}
+
+/** Per-effect live tuning parameters shared across viewfinder, stills, and video. */
+data class EffectCustomization(
+    val ditherColor: DitherColorPreset = DitherColorPreset.WHITE,
+    /** Dot pitch multiplier (0.6 = ultra-fine, 1.0 = fine default, 2.5 = chunky). */
+    val ditherDotScale: Float = 1.0f,
+    /** Black-point crush & highlight stipple contrast (0.0..1.0, default high 0.78). */
+    val ditherContrast: Float = 0.78f,
+    /** Secondary tuning parameter: ASCII cell scale or Blob tracking sensitivity (0.0..1.0). */
+    val secondaryParam: Float = 0.5f,
+)
+
 data class CaptureSettings(
     /** null = engine picks the best RAW sensor. */
     val sensorId: String? = null,
@@ -180,6 +206,8 @@ data class CaptureSettings(
     val watermark: WatermarkSettings = WatermarkSettings(),
     /** Rear-camera-only manual Pro mode toggle orthogonal to PHOTO/VIDEO capture mode. */
     val proModeEnabled: Boolean = false,
+    /** Live tuning parameters for active GPU creative effects. */
+    val effectCustomization: EffectCustomization = EffectCustomization(),
 )
 
 /** Output file format for still photo capture; defaults to High-Resolution JPEG. */

@@ -461,7 +461,10 @@ uniform int uZebras;
 uniform float uZebraHi;
 uniform int uPeaking;
 uniform float uPeakGain;
-uniform int uEffectMode; // 0=off, 1=Bayer dither, 2=vibrant ASCII, 3=blob tracking
+uniform int uEffectMode; // 0=off, 1=stipple dither, 2=vibrant ASCII, 3=blob tracking
+uniform float uEffectScale;
+uniform float uEffectContrast;
+uniform vec3 uEffectTint;
 
 float log10f(float x) {
     return log(max(x, 1e-6)) * 0.4342944819;
@@ -756,34 +759,46 @@ void main() {
 
     // Real-time GPU creative effects (run identically in viewfinder, stills, and video).
     if (uEffectMode == 1) {
-        // 1) Ordered 8x8 Bayer color dither with crisp square pixel blocks
-        float block = clamp(floor(min(uOutRes.x, uOutRes.y) / 260.0), 2.0, 6.0);
+        // 1) Fine high-contrast monochrome stipple dither (pure black bed + crisp ink dots).
+        float basePitch = max(min(uOutRes.x, uOutRes.y) / 480.0, 1.0);
+        float block = clamp(floor(basePitch * uEffectScale + 0.5), 1.0, 6.0);
         vec2 px = floor(gl_FragCoord.xy / block);
         vec2 offsetPx = (px + 0.5) * block - gl_FragCoord.xy;
         vec2 uvSnap = clamp(vUv + uvDx * offsetPx.x + uvDy * offsetPx.y, vec2(0.0), vec2(1.0));
         vec3 base = texture(uLinearTex, uvSnap).rgb * uLinearScale * effGain;
-        base = clamp(base / (base + vec3(0.42)), 0.0, 1.0);
-        base = pow(base, vec3(1.0 / 2.2));
-        // Slight saturation/contrast punch so dithered blocks pop vividly
-        float l = dot(base, vec3(0.2126, 0.7152, 0.0722));
-        base = clamp(mix(vec3(l), base, 1.28) * 1.12 - 0.04, 0.0, 1.0);
+        float lumLin = max(dot(base, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+        float lumTone = pow(clamp(lumLin / (lumLin + 0.36), 0.0, 1.0), 1.0 / 2.2);
 
+        // High-contrast black-point crush & steep highlight knee matching stipple reference
+        float blackFloor = mix(0.06, 0.38, clamp(uEffectContrast, 0.0, 1.0));
+        float whiteCeil = mix(0.96, 0.72, clamp(uEffectContrast, 0.0, 1.0));
+        float cLum = clamp((lumTone - blackFloor) / max(whiteCeil - blackFloor, 0.08), 0.0, 1.0);
+        cLum = pow(cLum, mix(1.0, 1.45, uEffectContrast));
+
+        // Subtle high-frequency edge boost so armor/silhouette contours stay razor-sharp
+        vec2 texStep = (abs(uvDx) + abs(uvDy)) * block * 1.4;
+        float lR = dot(texture(uLinearTex, clamp(uvSnap + vec2(texStep.x, 0.0), vec2(0.0), vec2(1.0))).rgb * uLinearScale * effGain, vec3(0.2126, 0.7152, 0.0722));
+        float lU = dot(texture(uLinearTex, clamp(uvSnap + vec2(0.0, texStep.y), vec2(0.0), vec2(1.0))).rgb * uLinearScale * effGain, vec3(0.2126, 0.7152, 0.0722));
+        float edge = clamp((abs(lumLin - lR) + abs(lumLin - lU)) * 2.4, 0.0, 0.35);
+        float finalLum = clamp(cLum + edge * cLum, 0.0, 1.0);
+
+        // Hybrid fine 8x8 Bayer + interleaved gradient noise removes rigid checkerboard tiling
         ivec2 b = ivec2(mod(px, 8.0));
-        int bayerVal = 0;
-        // Recursive 8x8 Bayer threshold in [0..63] via bit interleaving
         int x = b.x ^ b.y;
         int y = b.y;
-        bayerVal = (((y & 1) << 5) | ((x & 1) << 4) |
-                    (((y >> 1) & 1) << 3) | (((x >> 1) & 1) << 2) |
-                    (((y >> 2) & 1) << 1) | ((x >> 2) & 1));
-        float thr = (float(bayerVal) + 0.5) / 64.0 - 0.5;
-        float levels = 3.0;
-        vec3 dithered = floor(clamp(base + vec3(thr * 0.42), 0.0, 1.0) * levels + 0.5) / levels;
-        // Deep obsidian shadow bed & warm cream highlights
-        outc = mix(vec3(0.04, 0.04, 0.05), vec3(0.98, 0.96, 0.91), dithered);
+        int bayerVal = (((y & 1) << 5) | ((x & 1) << 4) |
+                        (((y >> 1) & 1) << 3) | (((x >> 1) & 1) << 2) |
+                        (((y >> 2) & 1) << 1) | ((x >> 2) & 1));
+        float bayer = (float(bayerVal) + 0.5) / 64.0;
+        float ign = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+        float threshold = mix(bayer, ign, 0.58);
+
+        // Pure binary monochrome stipple: deep obsidian #000000 bed + crisp selected ink dots
+        float dotOn = (finalLum <= 0.004) ? 0.0 : step(threshold, finalLum);
+        outc = mix(vec3(0.0), uEffectTint, dotOn);
     } else if (uEffectMode == 2) {
         // 2) Vibrant color ASCII Art using special characters: . : / \ = + * % # @
-        vec2 cellPx = vec2(max(floor(min(uOutRes.x, uOutRes.y) / 96.0), 7.0));
+        vec2 cellPx = vec2(max(floor(min(uOutRes.x, uOutRes.y) / (96.0 / clamp(uEffectScale, 0.6, 1.7))), 6.0));
         cellPx.y = floor(cellPx.x * 1.32);
         vec2 cellIdx = floor(gl_FragCoord.xy / cellPx);
         vec2 cellLocal = fract(gl_FragCoord.xy / cellPx);
@@ -913,7 +928,8 @@ void main() {
         }
 
         // Draw crisp tracking box brackets + center crosshair on detected salient blobs
-        if (cNorm > 0.46 && isLocalMax > 0.5) {
+        float blobThresh = mix(0.62, 0.30, clamp(uEffectContrast, 0.0, 1.0));
+        if (cNorm > blobThresh && isLocalMax > 0.5) {
             vec2 d = abs(local - 0.5);
             float onEdge = step(0.41, max(d.x, d.y)) * step(max(d.x, d.y), 0.465);
             float inCorner = step(0.24, min(d.x, d.y));
@@ -921,7 +937,7 @@ void main() {
             float crossH = step(d.y, 0.025) * step(d.x, 0.16);
             float crossV = step(d.x, 0.025) * step(d.y, 0.16);
             float dotC = step(length(d), 0.045);
-            vec3 tagCol = (cNorm > 0.68) ? amber : cyan;
+            vec3 tagCol = (cNorm > blobThresh + 0.22) ? amber : cyan;
             float glowFill = smoothstep(0.48, 0.0, length(d)) * 0.18;
             outc += tagCol * glowFill;
             outc = mix(outc, tagCol, clamp(bracket + crossH + crossV + dotC, 0.0, 1.0));
@@ -1468,6 +1484,9 @@ void FilmRenderer::cacheUniforms() {
     uComp_.peaking = loc(compositeProg_, "uPeaking");
     uComp_.peakGain = loc(compositeProg_, "uPeakGain");
     uComp_.effectMode = loc(compositeProg_, "uEffectMode");
+    uComp_.effectScale = loc(compositeProg_, "uEffectScale");
+    uComp_.effectContrast = loc(compositeProg_, "uEffectContrast");
+    uComp_.effectTint = loc(compositeProg_, "uEffectTint");
 }
 
 void FilmRenderer::releaseFbos() {
@@ -2186,6 +2205,9 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
     glUniform1i(uComp_.peaking, (allowScopes && look.peaking) ? 1 : 0);
     glUniform1f(uComp_.peakGain, look.peakGain);
     glUniform1i(uComp_.effectMode, look.effectMode);
+    glUniform1f(uComp_.effectScale, look.effectScale);
+    glUniform1f(uComp_.effectContrast, look.effectContrast);
+    glUniform3f(uComp_.effectTint, look.effectTint[0], look.effectTint[1], look.effectTint[2]);
 
     glDrawElements(GL_TRIANGLES, meshIndexCount_, GL_UNSIGNED_SHORT, nullptr);
     glBindVertexArray(0);

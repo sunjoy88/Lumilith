@@ -2663,6 +2663,11 @@ class Camera2Engine @Inject constructor(
                 lutStrength = params.lutStrength,
                 bakeFilmInVideo = curSettings.bakeFilmInVideo,
                 effectMode = params.effectMode,
+                effectScale = params.effectScale,
+                effectContrast = params.effectContrast,
+                effectTintR = params.effectTintR,
+                effectTintG = params.effectTintG,
+                effectTintB = params.effectTintB,
             )
             if (pushLut) {
                 lastFilmLutBytes?.let { bytes ->

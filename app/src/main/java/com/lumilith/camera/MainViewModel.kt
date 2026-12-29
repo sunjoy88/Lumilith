@@ -4,6 +4,7 @@ import com.lumilith.domain.AfPointStatus
 import com.lumilith.domain.AspectGuide
 import com.lumilith.domain.CaptureMode
 import com.lumilith.domain.ColorPipelineMode
+import com.lumilith.domain.EffectCustomization
 import com.lumilith.domain.FilmLookParams
 import com.lumilith.domain.FilmStock
 import com.lumilith.domain.FocusPointState
@@ -152,13 +153,14 @@ object RecordingTimerFormatter {
     }
 }
 
-/** State for Photo-mode Double Exposure capture with live ghost overlay. */
+/** State for Photo-mode Double Exposure capture with live ghost overlay and orientation lock. */
 data class DoubleExposureState(
     val enabled: Boolean = false,
     val blendMode: DoubleExposureBlend = DoubleExposureBlend.SCREEN,
     val frame1File: File? = null,
     val frame1Preview: Bitmap? = null,
     val isBlending: Boolean = false,
+    val lockedOrientationDeg: Int? = null,
 )
 
 @HiltViewModel
@@ -187,6 +189,7 @@ class MainViewModel @Inject constructor(
     val backupStatus: StateFlow<PreferencesBackupStatus> = preferencesBackupRepo.status
     val galleryItems: StateFlow<List<GalleryItem>> = rollRepo.galleryItems
     val deviceOrientationDeg = MutableStateFlow(0)
+    private var latestRawOrientationDeg: Int = 0
     val previewRotationDeg: StateFlow<Int> = engine.previewRotationDeg
     val isCapturingPhoto = MutableStateFlow(false)
     val lastPhotoFlashMs = MutableStateFlow(0L)
@@ -300,11 +303,16 @@ class MainViewModel @Inject constructor(
 
     fun cancelDoubleExposure(disableMode: Boolean = false) {
         val cur = doubleExposure.value
+        val wasLocked = cur.lockedOrientationDeg != null
         cur.frame1File?.let { f -> runCatching { f.delete() } }
         doubleExposure.value = if (disableMode) {
             DoubleExposureState(enabled = false, blendMode = cur.blendMode)
         } else {
             DoubleExposureState(enabled = cur.enabled, blendMode = cur.blendMode)
+        }
+        if (wasLocked) {
+            deviceOrientationDeg.value = latestRawOrientationDeg
+            engine.setDeviceOrientationDegrees(latestRawOrientationDeg)
         }
     }
 
@@ -1155,8 +1163,18 @@ class MainViewModel @Inject constructor(
     }
 
     fun setDeviceOrientationDegrees(degrees: Int) {
+        latestRawOrientationDeg = degrees
+        if (doubleExposure.value.lockedOrientationDeg != null) {
+            return
+        }
         deviceOrientationDeg.value = degrees
         engine.setDeviceOrientationDegrees(degrees)
+    }
+
+    fun updateEffectCustomization(transform: (EffectCustomization) -> EffectCustomization) {
+        updateSettings { s ->
+            s.copy(effectCustomization = transform(s.effectCustomization))
+        }
     }
 
     fun setDisplayRotationDegrees(degrees: Int) {
@@ -1330,11 +1348,14 @@ class MainViewModel @Inject constructor(
                         val ghostBmp = withContext(Dispatchers.IO) {
                             DoubleExposureHelper.decodeGhostPreview(workJpeg)
                         }
+                        val lockedDeg = deviceOrientationDeg.value
                         doubleExposure.value = dbl.copy(
                             frame1File = workJpeg,
                             frame1Preview = ghostBmp,
+                            lockedOrientationDeg = lockedDeg,
                         )
-                        uiMessage.value = "Frame 1 captured — compose & shoot Frame 2 (${dbl.blendMode.label})"
+                        engine.setDeviceOrientationDegrees(lockedDeg)
+                        uiMessage.value = "Frame 1 captured (orientation locked) — shoot Frame 2 (${dbl.blendMode.label})"
                     } else {
                         uiMessage.value = "Frame 1 capture failed — try again"
                     }
@@ -1384,6 +1405,8 @@ class MainViewModel @Inject constructor(
                         uiMessage.value = "Frame 2 capture failed — try again"
                     }
                     doubleExposure.value = DoubleExposureState(enabled = true, blendMode = dbl.blendMode)
+                    deviceOrientationDeg.value = latestRawOrientationDeg
+                    engine.setDeviceOrientationDegrees(latestRawOrientationDeg)
                     return@launch
                 }
 

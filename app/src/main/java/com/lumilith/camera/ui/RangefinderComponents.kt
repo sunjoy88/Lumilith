@@ -114,6 +114,8 @@ import com.lumilith.domain.AfPointStatus
 import com.lumilith.domain.CaptureMode
 import com.lumilith.domain.CaptureSettings
 import com.lumilith.domain.ColorPipelineMode
+import com.lumilith.domain.DitherColorPreset
+import com.lumilith.domain.EffectCustomization
 import com.lumilith.domain.FilmCategory
 import com.lumilith.domain.FilmStock
 import com.lumilith.domain.FocusPointState
@@ -707,6 +709,7 @@ fun K1000CameraFacingButton(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    disabledReason: String? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val tint = when {
@@ -722,10 +725,10 @@ fun K1000CameraFacingButton(
                 onClick()
             }
             .semantics {
-                contentDescription = if (isFrontFacing) {
-                    "Front camera active. Tap to switch to rear camera."
-                } else {
-                    "Rear camera active. Tap to switch to front camera."
+                contentDescription = when {
+                    !enabled && disabledReason != null -> disabledReason
+                    isFrontFacing -> "Front camera active. Tap to switch to rear camera."
+                    else -> "Rear camera active. Tap to switch to front camera."
                 }
             },
         radius = 999.dp,
@@ -744,6 +747,100 @@ fun K1000CameraFacingButton(
  * Bottom-Left Thumb-Arc Button (`w-20 h-20`, `rounded-md`, `bg-gunmetal`):
  * Realistic 35mm film canister dynamically dressed with the active stock's emulsion palette & ASA.
  */
+/** Crisp 1px geometric line icon rendered for each GPU creative effect (replaces canister when active). */
+@Composable
+fun EffectLineIcon(
+    effectKey: String,
+    tint: Color = K1000EngravedWhite,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val sw = 1.dp.toPx().coerceAtLeast(1f)
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        when (effectKey) {
+            "fx_dither" -> {
+                // Thin circular frame + sparse-to-dense stipple matrix dots
+                drawCircle(
+                    color = tint.copy(alpha = 0.88f),
+                    radius = minOf(w, h) * 0.42f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = sw),
+                )
+                val grid = 5
+                val span = minOf(w, h) * 0.56f
+                val step = span / (grid - 1)
+                val startX = cx - span / 2f
+                val startY = cy - span / 2f
+                for (r in 0 until grid) {
+                    for (c in 0 until grid) {
+                        val dx = (c - (grid - 1) / 2f)
+                        val dy = (r - (grid - 1) / 2f)
+                        val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                        if (dist > 2.35f) continue
+                        // Denser/brighter dots toward upper-left highlight like stipple shading
+                        val lit = 1f - ((r + c).toFloat() / ((grid - 1) * 2f))
+                        if (lit > 0.22f || (r + c) % 2 == 0) {
+                            drawCircle(
+                                color = tint.copy(alpha = (0.35f + lit * 0.65f).coerceIn(0f, 1f)),
+                                radius = (sw * (0.65f + lit * 0.72f)),
+                                center = Offset(startX + c * step, startY + r * step),
+                            )
+                        }
+                    }
+                }
+            }
+            "fx_ascii" -> {
+                // Minimal 1px frame + crisp '#' glyph crossbars
+                val pad = minOf(w, h) * 0.16f
+                val rectSize = Size(w - pad * 2f, h - pad * 2f)
+                drawRoundRect(
+                    color = tint.copy(alpha = 0.55f),
+                    topLeft = Offset(pad, pad),
+                    size = rectSize,
+                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                    style = Stroke(width = sw),
+                )
+                val inner = minOf(w, h) * 0.24f
+                val off = minOf(w, h) * 0.11f
+                // Vertical strokes tilted slightly like '#'
+                drawLine(tint, Offset(cx - off + 1.5.dp.toPx(), cy - inner), Offset(cx - off - 1.5.dp.toPx(), cy + inner), strokeWidth = sw)
+                drawLine(tint, Offset(cx + off + 1.5.dp.toPx(), cy - inner), Offset(cx + off - 1.5.dp.toPx(), cy + inner), strokeWidth = sw)
+                // Horizontal strokes
+                drawLine(tint, Offset(cx - inner, cy - off), Offset(cx + inner, cy - off), strokeWidth = sw)
+                drawLine(tint, Offset(cx - inner, cy + off), Offset(cx + inner, cy + off), strokeWidth = sw)
+            }
+            else -> {
+                // Blob tracking: 1px open corner brackets + fine crosshair + center dot
+                val left = w * 0.16f
+                val right = w * 0.84f
+                val top = h * 0.16f
+                val bottom = h * 0.84f
+                val arm = minOf(w, h) * 0.2f
+                // TL
+                drawLine(tint, Offset(left, top), Offset(left + arm, top), strokeWidth = sw)
+                drawLine(tint, Offset(left, top), Offset(left, top + arm), strokeWidth = sw)
+                // TR
+                drawLine(tint, Offset(right, top), Offset(right - arm, top), strokeWidth = sw)
+                drawLine(tint, Offset(right, top), Offset(right, top + arm), strokeWidth = sw)
+                // BL
+                drawLine(tint, Offset(left, bottom), Offset(left + arm, bottom), strokeWidth = sw)
+                drawLine(tint, Offset(left, bottom), Offset(left, bottom - arm), strokeWidth = sw)
+                // BR
+                drawLine(tint, Offset(right, bottom), Offset(right - arm, bottom), strokeWidth = sw)
+                drawLine(tint, Offset(right, bottom), Offset(right, bottom - arm), strokeWidth = sw)
+                // Center crosshair
+                val cArm = minOf(w, h) * 0.11f
+                drawLine(tint.copy(alpha = 0.7f), Offset(cx - cArm, cy), Offset(cx + cArm, cy), strokeWidth = sw)
+                drawLine(tint.copy(alpha = 0.7f), Offset(cx, cy - cArm), Offset(cx, cy + cArm), strokeWidth = sw)
+                drawCircle(color = tint, radius = sw * 1.15f, center = Offset(cx, cy))
+            }
+        }
+    }
+}
+
 @Composable
 fun K1000FilmCanisterButton(
     settings: CaptureSettings,
@@ -752,8 +849,90 @@ fun K1000FilmCanisterButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     buttonSize: Dp = 76.dp,
+    onCustomizeEffect: (() -> Unit)? = null,
+    customizeExpanded: Boolean = false,
 ) {
+    val haptics = LocalHapticFeedback.current
     val isFilm = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK && activeStock != null
+    val isEffect = isFilm && activeStock!!.group.equals("EFFECTS", ignoreCase = true)
+    if (isEffect) {
+        val fxKey = activeStock!!.key
+        val fxTint = when (fxKey) {
+            "fx_dither" -> Color(settings.effectCustomization.ditherColor.hex)
+            else -> K1000EngravedWhite
+        }
+        val fxShort = when (fxKey) {
+            "fx_dither" -> "DITHER"
+            "fx_ascii" -> "ASCII"
+            "fx_blob" -> "TRACK"
+            else -> "EFFECT"
+        }
+        Column(
+            modifier = modifier.width(buttonSize),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size((buttonSize - 24.dp).coerceAtLeast(38.dp))
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    }
+                    .semantics {
+                        contentDescription = "Active effect $fxShort. Tap to switch effect or film stock."
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                EffectLineIcon(
+                    effectKey = fxKey,
+                    tint = fxTint,
+                    modifier = Modifier.size((buttonSize - 32.dp).coerceAtLeast(30.dp)),
+                )
+            }
+            Text(
+                text = fxShort,
+                color = K1000MutedInk,
+                fontSize = 8.sp,
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.6.sp,
+                maxLines = 1,
+            )
+            if (onCustomizeEffect != null) {
+                RecessedGaugeWell(
+                    modifier = Modifier
+                        .height(18.dp)
+                        .clickable(role = Role.Button) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onCustomizeEffect()
+                        }
+                        .semantics {
+                            contentDescription = if (customizeExpanded) "Close effect customizer" else "Customize $fxShort effect"
+                        },
+                    radius = 999.dp,
+                    borderColor = if (customizeExpanded) K1000WarmAmber.copy(alpha = 0.85f) else Color.Transparent,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .background(if (customizeExpanded) K1000WarmAmber else Color.Transparent)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            imageVector = LumilithIcons.Sliders,
+                            contentDescription = null,
+                            tint = if (customizeExpanded) K1000OnWarmAmber else K1000EngravedWhite,
+                            modifier = Modifier.size(10.dp),
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
     val canisterBg = if (isFilm) parseHexColor(activeStock!!.badge.bgHex, K1000WarmAmber) else K1000SurfaceContainerHigh
     val canisterBand = if (isFilm) parseHexColor(activeStock!!.badge.bandHex, K1000Obsidian) else K1000Obsidian
     val canisterAccent = if (isFilm) parseHexColor(activeStock!!.badge.accentHex, K1000SafelightRed) else LiveGreen
@@ -1411,7 +1590,7 @@ fun K1000ProManualStrip(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Expandable horizontal dial ruler for the active Pro chip
+        // Expandable horizontal dial ruler styled identically to K1000PrimeLensPill
         androidx.compose.animation.AnimatedVisibility(
             visible = activeDial != ProDialTarget.NONE,
             enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)) +
@@ -1419,245 +1598,257 @@ fun K1000ProManualStrip(
             exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)) +
                 androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Bottom),
         ) {
-            Box(
+            RecessedGaugeWell(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(K1000Obsidian.copy(alpha = 0.90f))
-                    .border(1.dp, K1000Outline, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .height(38.dp),
+                radius = 999.dp,
+                borderColor = Color.Transparent,
             ) {
-                when (activeDial) {
-                    ProDialTarget.ISO -> {
-                        val minIso = activeSensor?.isoMin ?: 50
-                        val maxIso = activeSensor?.isoMax ?: 6400
-                        val isoStops = remember(minIso, maxIso) {
-                            STANDARD_ISO_STOPS.filter { it in minIso..maxIso }
-                                .ifEmpty { listOf(minIso, maxIso).distinct() }
-                        }
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            item {
-                                ProDialStopChip(
-                                    label = "AUTO",
-                                    selected = settings.exposure.auto,
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSetIso(null, true)
-                                    },
-                                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when (activeDial) {
+                        ProDialTarget.ISO -> {
+                            val minIso = activeSensor?.isoMin ?: 50
+                            val maxIso = activeSensor?.isoMax ?: 6400
+                            val isoStops = remember(minIso, maxIso) {
+                                STANDARD_ISO_STOPS.filter { it in minIso..maxIso }
+                                    .ifEmpty { listOf(minIso, maxIso).distinct() }
                             }
-                            items(isoStops) { stop ->
-                                val selected = !settings.exposure.auto &&
-                                    kotlin.math.abs(settings.exposure.iso - stop) <= (stop * 0.12f).coerceAtLeast(10f)
-                                ProDialStopChip(
-                                    label = stop.toString(),
-                                    selected = selected,
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSetIso(stop, true)
-                                    },
-                                )
+                            LazyRow(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                item {
+                                    ProDialStopChip(
+                                        label = "AUTO",
+                                        selected = settings.exposure.auto,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetIso(null, true)
+                                        },
+                                    )
+                                }
+                                items(isoStops) { stop ->
+                                    val selected = !settings.exposure.auto &&
+                                        kotlin.math.abs(settings.exposure.iso - stop) <= (stop * 0.12f).coerceAtLeast(10f)
+                                    ProDialStopChip(
+                                        label = stop.toString(),
+                                        selected = selected,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetIso(stop, true)
+                                        },
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    ProDialTarget.APERTURE -> {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            item {
-                                ProDialStopChip(
-                                    label = "AUTO",
-                                    selected = settings.exposure.aperture <= 0f,
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSetAperture(null, true)
-                                    },
-                                )
-                            }
-                            items(apertures) { stop ->
-                                val selected = settings.exposure.aperture > 0f &&
-                                    kotlin.math.abs(settings.exposure.aperture - stop) < 0.05f
-                                ProDialStopChip(
-                                    label = String.format(Locale.US, "f/%.1f", stop),
-                                    selected = selected,
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSetAperture(stop, true)
-                                    },
-                                )
+                        ProDialTarget.APERTURE -> {
+                            LazyRow(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                item {
+                                    ProDialStopChip(
+                                        label = "AUTO",
+                                        selected = settings.exposure.aperture <= 0f,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetAperture(null, true)
+                                        },
+                                    )
+                                }
+                                items(apertures) { stop ->
+                                    val selected = settings.exposure.aperture > 0f &&
+                                        kotlin.math.abs(settings.exposure.aperture - stop) < 0.05f
+                                    ProDialStopChip(
+                                        label = String.format(Locale.US, "f/%.1f", stop),
+                                        selected = selected,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetAperture(stop, true)
+                                        },
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    ProDialTarget.SHUTTER -> {
-                        val minExp = activeSensor?.exposureMinNs ?: 100_000L
-                        val maxExp = if (isCine) {
-                            minOf(activeSensor?.exposureMaxNs ?: 100_000_000L, (1_000_000_000L / settings.fps) - 200_000L)
-                        } else {
-                            minOf(activeSensor?.exposureMaxNs ?: 2_000_000_000L, 2_000_000_000L)
-                        }.coerceAtLeast(minExp)
-                        val shutterStops = remember(minExp, maxExp) {
-                            STANDARD_SHUTTER_STOPS_NS.filter { it.first in minExp..maxExp }
-                                .ifEmpty { listOf(minExp to formatShutterSpeed(minExp).removeSuffix("s")) }
-                        }
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            item {
-                                ProDialStopChip(
-                                    label = "AUTO",
-                                    selected = settings.exposure.auto,
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSetShutter(null, true)
-                                    },
-                                )
+                        ProDialTarget.SHUTTER -> {
+                            val minExp = activeSensor?.exposureMinNs ?: 100_000L
+                            val maxExp = if (isCine) {
+                                minOf(activeSensor?.exposureMaxNs ?: 100_000_000L, (1_000_000_000L / settings.fps) - 200_000L)
+                            } else {
+                                minOf(activeSensor?.exposureMaxNs ?: 2_000_000_000L, 2_000_000_000L)
+                            }.coerceAtLeast(minExp)
+                            val shutterStops = remember(minExp, maxExp) {
+                                STANDARD_SHUTTER_STOPS_NS.filter { it.first in minExp..maxExp }
+                                    .ifEmpty { listOf(minExp to formatShutterSpeed(minExp).removeSuffix("s")) }
                             }
-                            items(shutterStops) { (ns, label) ->
-                                val selected = !settings.exposure.auto &&
-                                    kotlin.math.abs(effectiveShutterNs - ns) <= (ns * 0.22f)
-                                ProDialStopChip(
-                                    label = label,
-                                    selected = selected,
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSetShutter(ns, true)
-                                    },
-                                )
+                            LazyRow(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                item {
+                                    ProDialStopChip(
+                                        label = "AUTO",
+                                        selected = settings.exposure.auto,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetShutter(null, true)
+                                        },
+                                    )
+                                }
+                                items(shutterStops) { (ns, label) ->
+                                    val selected = !settings.exposure.auto &&
+                                        kotlin.math.abs(effectiveShutterNs - ns) <= (ns * 0.22f)
+                                    ProDialStopChip(
+                                        label = label,
+                                        selected = selected,
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetShutter(ns, true)
+                                        },
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    ProDialTarget.FOCUS -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ProDialStopChip(
-                                label = "AF",
-                                selected = isAf,
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSetFocusDiopters(null, true)
-                                },
-                            )
-                            Text(
-                                text = "∞",
-                                color = K1000MutedInk,
-                                fontSize = 12.sp,
-                                fontFamily = JetBrainsMono,
-                            )
-                            androidx.compose.material3.Slider(
-                                value = settings.focusDiopters.coerceIn(0f, maxFocusD.coerceAtLeast(0.5f)),
-                                onValueChange = { d -> onSetFocusDiopters(d, false) },
-                                onValueChangeFinished = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSetFocusDiopters(settings.focusDiopters.coerceAtLeast(0f), true)
-                                },
-                                valueRange = 0f..maxFocusD.coerceAtLeast(0.5f),
-                                enabled = canManualFocus,
-                                colors = androidx.compose.material3.SliderDefaults.colors(
-                                    thumbColor = K1000GoldenYellow,
-                                    activeTrackColor = K1000WarmAmber,
-                                    inactiveTrackColor = Color(0xFF343842),
-                                ),
+                        ProDialTarget.FOCUS -> {
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(28.dp),
-                            )
-                            Text(
-                                text = "MAC",
-                                color = K1000MutedInk,
-                                fontSize = 9.sp,
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.Bold,
-                            )
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ProDialStopChip(
+                                    label = "AF",
+                                    selected = isAf,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetFocusDiopters(null, true)
+                                    },
+                                )
+                                Text(
+                                    text = "∞",
+                                    color = K1000MutedInk,
+                                    fontSize = 11.sp,
+                                    fontFamily = JetBrainsMono,
+                                )
+                                androidx.compose.material3.Slider(
+                                    value = settings.focusDiopters.coerceIn(0f, maxFocusD.coerceAtLeast(0.5f)),
+                                    onValueChange = { d -> onSetFocusDiopters(d, false) },
+                                    onValueChangeFinished = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetFocusDiopters(settings.focusDiopters.coerceAtLeast(0f), true)
+                                    },
+                                    valueRange = 0f..maxFocusD.coerceAtLeast(0.5f),
+                                    enabled = canManualFocus,
+                                    colors = androidx.compose.material3.SliderDefaults.colors(
+                                        thumbColor = K1000WarmAmber,
+                                        activeTrackColor = K1000WarmAmber,
+                                        inactiveTrackColor = Color(0xFF343842),
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(26.dp),
+                                )
+                                Text(
+                                    text = "MAC",
+                                    color = K1000MutedInk,
+                                    fontSize = 9.sp,
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
-                    }
 
-                    ProDialTarget.NONE -> Unit
+                        ProDialTarget.NONE -> Unit
+                    }
                 }
             }
         }
 
-        // Compact Pro parameter chip strip (ISO | f-stop | Shutter | AF/MF)
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(K1000Obsidian.copy(alpha = 0.84f))
-                .border(1.dp, K1000Outline, RoundedCornerShape(999.dp))
-                .padding(horizontal = 5.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // Compact Pro parameter chip strip matching K1000PrimeLensPill recessed-glass capsule
+        RecessedGaugeWell(
+            modifier = Modifier.height(38.dp),
+            radius = 999.dp,
+            borderColor = Color.Transparent,
         ) {
-            ProParamChip(
-                label = "ISO",
-                value = isoDisplay,
-                selected = activeDial == ProDialTarget.ISO,
-                manualActive = !settings.exposure.auto,
-                enabled = manualOk,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSelectDial(if (activeDial == ProDialTarget.ISO) ProDialTarget.NONE else ProDialTarget.ISO)
-                },
-            )
-            ProParamChip(
-                label = if (hasVariableAperture) "F" else "FIXED",
-                value = apertureDisplay,
-                selected = activeDial == ProDialTarget.APERTURE,
-                manualActive = hasVariableAperture && settings.exposure.aperture > 0f,
-                readOnly = !hasVariableAperture,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    if (hasVariableAperture) {
-                        onSelectDial(
-                            if (activeDial == ProDialTarget.APERTURE) ProDialTarget.NONE else ProDialTarget.APERTURE,
-                        )
-                    } else {
-                        onFixedApertureInfo()
-                    }
-                },
-            )
-            ProParamChip(
-                label = "S",
-                value = shutterDisplay,
-                selected = activeDial == ProDialTarget.SHUTTER,
-                manualActive = !settings.exposure.auto,
-                enabled = manualOk,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSelectDial(if (activeDial == ProDialTarget.SHUTTER) ProDialTarget.NONE else ProDialTarget.SHUTTER)
-                },
-            )
-            ProParamChip(
-                label = if (isAf) "AF" else "MF",
-                value = if (isAf) "AUTO" else focusDisplay.removePrefix("MF "),
-                selected = activeDial == ProDialTarget.FOCUS,
-                manualActive = !isAf,
-                enabled = canManualFocus,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    if (isAf) {
-                        onSetFocusDiopters(0.5f.coerceAtMost(maxFocusD), true)
-                        onSelectDial(ProDialTarget.FOCUS)
-                    } else if (activeDial == ProDialTarget.FOCUS) {
-                        onSetFocusDiopters(null, true)
-                        onSelectDial(ProDialTarget.NONE)
-                    } else {
-                        onSelectDial(ProDialTarget.FOCUS)
-                    }
-                },
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ProParamChip(
+                    label = "ISO",
+                    value = isoDisplay,
+                    selected = activeDial == ProDialTarget.ISO,
+                    manualActive = !settings.exposure.auto,
+                    enabled = manualOk,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectDial(if (activeDial == ProDialTarget.ISO) ProDialTarget.NONE else ProDialTarget.ISO)
+                    },
+                )
+                ProParamChip(
+                    label = if (hasVariableAperture) "F" else "FIXED",
+                    value = apertureDisplay,
+                    selected = activeDial == ProDialTarget.APERTURE,
+                    manualActive = hasVariableAperture && settings.exposure.aperture > 0f,
+                    readOnly = !hasVariableAperture,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (hasVariableAperture) {
+                            onSelectDial(
+                                if (activeDial == ProDialTarget.APERTURE) ProDialTarget.NONE else ProDialTarget.APERTURE,
+                            )
+                        } else {
+                            onFixedApertureInfo()
+                        }
+                    },
+                )
+                ProParamChip(
+                    label = "S",
+                    value = shutterDisplay,
+                    selected = activeDial == ProDialTarget.SHUTTER,
+                    manualActive = !settings.exposure.auto,
+                    enabled = manualOk,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectDial(if (activeDial == ProDialTarget.SHUTTER) ProDialTarget.NONE else ProDialTarget.SHUTTER)
+                    },
+                )
+                ProParamChip(
+                    label = if (isAf) "AF" else "MF",
+                    value = if (isAf) "AUTO" else focusDisplay.removePrefix("MF "),
+                    selected = activeDial == ProDialTarget.FOCUS,
+                    manualActive = !isAf,
+                    enabled = canManualFocus,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (isAf) {
+                            onSetFocusDiopters(0.5f.coerceAtMost(maxFocusD), true)
+                            onSelectDial(ProDialTarget.FOCUS)
+                        } else if (activeDial == ProDialTarget.FOCUS) {
+                            onSetFocusDiopters(null, true)
+                            onSelectDial(ProDialTarget.NONE)
+                        } else {
+                            onSelectDial(ProDialTarget.FOCUS)
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -1674,45 +1865,41 @@ private fun ProParamChip(
 ) {
     val bg = when {
         selected -> K1000WarmAmber
-        manualActive -> Color(0xFF2D281D)
+        manualActive -> K1000WarmAmber.copy(alpha = 0.22f)
         else -> Color.Transparent
     }
     val fg = when {
         !enabled -> K1000MutedInk.copy(alpha = 0.42f)
         selected -> K1000OnWarmAmber
-        readOnly -> K1000MutedInk
-        manualActive -> K1000GoldenYellow
-        else -> K1000EngravedWhite
+        manualActive -> K1000WarmAmber
+        readOnly -> K1000MutedInk.copy(alpha = 0.78f)
+        else -> K1000MutedInk
     }
     Row(
         modifier = Modifier
+            .fillMaxHeight()
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
-            .border(
-                width = if (manualActive && !selected) 1.dp else 0.dp,
-                color = if (manualActive && !selected) K1000GoldenYellow.copy(alpha = 0.7f) else Color.Transparent,
-                shape = RoundedCornerShape(999.dp),
-            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Text(
             text = label,
-            color = fg.copy(alpha = if (selected) 0.85f else 0.68f),
+            color = fg.copy(alpha = if (selected) 0.85f else 0.75f),
             fontSize = 8.5.sp,
             fontFamily = JetBrainsMono,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false,
         )
         Text(
             text = value,
             color = fg,
-            fontSize = 9.5.sp,
+            fontSize = 10.sp,
             fontFamily = JetBrainsMono,
-            fontWeight = FontWeight.Bold,
+            fontWeight = if (selected || manualActive) FontWeight.SemiBold else FontWeight.Medium,
             style = TextStyle(fontFeatureSettings = "tnum"),
             maxLines = 1,
             softWrap = false,
@@ -1728,24 +1915,201 @@ private fun ProDialStopChip(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) K1000WarmAmber else Color(0xFF191C22))
-            .border(
-                width = 1.dp,
-                color = if (selected) K1000GoldenYellow else Color(0xFF2D3139),
-                shape = RoundedCornerShape(8.dp),
-            )
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) K1000WarmAmber else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            color = if (selected) K1000OnWarmAmber else K1000EngravedWhite,
+            color = if (selected) K1000OnWarmAmber else K1000MutedInk,
             fontSize = 10.sp,
             fontFamily = JetBrainsMono,
-            fontWeight = FontWeight.Bold,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             style = TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/**
+ * Inline recessed-glass Effect Customizer panel matching the zoom toggle capsule language.
+ * Exposes monochrome color presets, dot pitch & contrast for Stipple Dither, cell scale for ASCII,
+ * and sensitivity threshold for Blob Tracking.
+ */
+@Composable
+fun K1000EffectCustomizerPanel(
+    effectKey: String,
+    customization: EffectCustomization,
+    onUpdate: ((EffectCustomization) -> EffectCustomization) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    RecessedGaugeWell(
+        modifier = modifier.fillMaxWidth(),
+        radius = 18.dp,
+        borderColor = K1000Outline.copy(alpha = 0.7f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = when (effectKey) {
+                        "fx_dither" -> "STIPPLE DITHER"
+                        "fx_ascii" -> "ASCII ART"
+                        "fx_blob" -> "BLOB TRACKING"
+                        else -> "EFFECT"
+                    },
+                    color = K1000EngravedWhite,
+                    fontSize = 10.sp,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp,
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(role = Role.Button, onClick = onClose)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "DONE",
+                        color = K1000WarmAmber,
+                        fontSize = 9.5.sp,
+                        fontFamily = JetBrainsMono,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            if (effectKey == "fx_dither") {
+                // Monochrome ink preset capsule row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DitherColorPreset.entries.forEach { preset ->
+                        val active = customization.ditherColor == preset
+                        val swatch = Color(preset.hex)
+                        Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) K1000WarmAmber else Color.Transparent)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUpdate { it.copy(ditherColor = preset) }
+                                }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(0.6.dp, Color.Black.copy(alpha = 0.5f), CircleShape),
+                            )
+                            Text(
+                                text = preset.label,
+                                color = if (active) K1000OnWarmAmber else K1000MutedInk,
+                                fontSize = 9.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+                // Dot pitch slider
+                EffectTuneSliderRow(
+                    label = "DOT",
+                    valueText = String.format(Locale.US, "%.1fx", customization.ditherDotScale),
+                    value = customization.ditherDotScale,
+                    range = 0.6f..2.5f,
+                    onChange = { v -> onUpdate { it.copy(ditherDotScale = v) } },
+                )
+                // High-contrast threshold slider
+                EffectTuneSliderRow(
+                    label = "CONTRAST",
+                    valueText = "${(customization.ditherContrast * 100f).roundToInt()}%",
+                    value = customization.ditherContrast,
+                    range = 0f..1f,
+                    onChange = { v -> onUpdate { it.copy(ditherContrast = v) } },
+                )
+            } else {
+                EffectTuneSliderRow(
+                    label = if (effectKey == "fx_ascii") "GLYPH" else "DETECT",
+                    valueText = "${(customization.secondaryParam * 100f).roundToInt()}%",
+                    value = customization.secondaryParam,
+                    range = 0f..1f,
+                    onChange = { v -> onUpdate { it.copy(secondaryParam = v) } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EffectTuneSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = label,
+            color = K1000MutedInk,
+            fontSize = 9.sp,
+            fontFamily = JetBrainsMono,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(58.dp),
+            maxLines = 1,
+            softWrap = false,
+        )
+        androidx.compose.material3.Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = K1000WarmAmber,
+                activeTrackColor = K1000WarmAmber,
+                inactiveTrackColor = Color(0xFF343842),
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .height(24.dp),
+        )
+        Text(
+            text = valueText,
+            color = K1000EngravedWhite,
+            fontSize = 9.5.sp,
+            fontFamily = JetBrainsMono,
+            fontWeight = FontWeight.SemiBold,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(38.dp),
             maxLines = 1,
             softWrap = false,
         )

@@ -130,6 +130,11 @@ object NativePipeline {
         lutStrength: Float,
         bakeFilmInVideo: Boolean,
         effectMode: Int = 0,
+        effectScale: Float = 1.0f,
+        effectContrast: Float = 0.78f,
+        effectTintR: Float = 0.98f,
+        effectTintG: Float = 0.98f,
+        effectTintB: Float = 0.96f,
     )
 
     /** Disable the preview/film LUT. */
