@@ -52,13 +52,16 @@ struct LookParams {
     float filmMonoMix[3] = {0.f, 0.f, 0.f};
     float filmLutStrength = 1.0f;
     bool  bakeFilmInVideo = true;
-    int   effectMode = 0;        // 0 = none, 1 = stipple dither, 2 = vibrant ASCII, 3 = unused (retired), 4 = Rutt-Etra
+    int   effectMode = 0;        // 0 = none, 1 = stipple dither, 2 = vibrant ASCII, 3 = unused, 4 = Rutt-Etra, 5 = CRT PVM, 6 = RGB Echo, 7 = Silkscreen
     float effectScale = 1.0f;    // dot pitch / cell size / Rutt-Etra relief (0..1)
     float effectContrast = 0.78f; // high-contrast black crush / sensitivity (0..1)
     float effectTint[3] = {0.98f, 0.98f, 0.96f}; // ink/phosphor RGB
     int   effectVariant = 0;   // ASCII: 0 = symbols ramp, 1 = binary 0/1
-    int   effectColorMode = 0; // ASCII: 0 = color, 1 = mono; Rutt-Etra: 0 = mono, 1 = color
+    int   effectColorMode = 0; // Unified: 0 = mono, 1 = color (Dither, ASCII, Rutt-Etra)
+    int   effectInvert = 0;    // Unified: 0 = normal, 1 = negative/inverted (Dither, ASCII, Rutt-Etra)
     int   ruttEtraLines = 112; // Rutt-Etra: instanced scanline count (64..160)
+    int   effectSubMode = 0;   // CRT: 0=PVM,1=VHS; Echo: 0=CMY,1=PRISM,2=GHOST; Screen: 0=LUMILITH,1=BAUHAUS,2=WOODBLOCK
+    float effectIntensity = 0.6f; // Normalized 0..1 intensity / trail / offset for CRT PVM, RGB Echo, Silkscreen
     float dofBlur = 0.0f;      // Simulated shallow-DOF blur strength on fixed-aperture lenses (0..1)
     float focusX = 0.5f;       // Normalized focus anchor X (0..1, sensor UV space)
     float focusY = 0.5f;       // Normalized focus anchor Y (0..1, sensor UV space)
@@ -136,6 +139,9 @@ public:
 
     bool uploadShadingMap(const float* rgb, int cols, int rows);
     void clearShadingMap();
+
+    // Thread-safe invalidation for live temporal effect history (RGB Echo). No GL calls on caller thread.
+    void requestLiveEffectHistoryReset();
 
 private:
     GLuint compile(GLenum type, const char* src);

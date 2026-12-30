@@ -137,8 +137,14 @@ object NativePipeline {
         effectTintB: Float = 0.96f,
         effectVariant: Int = 0,
         effectColorMode: Int = 0,
+        effectInvert: Int = 0,
         ruttEtraLines: Int = 112,
+        effectSubMode: Int = 0,
+        effectIntensity: Float = 0.6f,
     )
+
+    /** Thread-safe invalidation for live temporal effect history (RGB Echo) on lens/mode/resume switches. */
+    external fun resetLiveEffectHistory()
 
     /** Configure GPU simulated shallow-DOF blur (0..1) anchored at normalized sensor UV (focusX, focusY). */
     external fun setVirtualDof(strength: Float, focusX: Float, focusY: Float)

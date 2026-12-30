@@ -6,6 +6,7 @@ import com.lumilith.domain.AsciiGlyphMode
 import com.lumilith.domain.CaptureMode
 import com.lumilith.domain.CaptureSettings
 import com.lumilith.domain.ColorPipelineMode
+import com.lumilith.domain.CrtPvmMode
 import com.lumilith.domain.DateStampFormat
 import com.lumilith.domain.DitherColorPreset
 import com.lumilith.domain.EffectCustomization
@@ -17,8 +18,10 @@ import com.lumilith.domain.LogProfile
 import com.lumilith.domain.NoiseReductionLevel
 import com.lumilith.domain.OutputMode
 import com.lumilith.domain.ProcessingToggles
+import com.lumilith.domain.RgbEchoMode
 import com.lumilith.domain.RuttEtraColorMode
 import com.lumilith.domain.RuttEtraPhosphor
+import com.lumilith.domain.SilkscreenMode
 import com.lumilith.domain.SlateInfo
 import com.lumilith.domain.StabilizationMode
 import com.lumilith.domain.StillCaptureFormat
@@ -49,11 +52,13 @@ enum class DollyEase(val label: String) {
 }
 
 data class DollyConfig(
-    val fromZoom: Float = 1.0f,
+    val fromZoom: Float = 0.5f,
     val toZoom: Float = 3.0f,
-    val durationS: Float = 6.0f,
+    val durationS: Float = 3.5f,
     val ease: DollyEase = DollyEase.EASE_IN_OUT,
-)
+) {
+    fun reversed(): DollyConfig = copy(fromZoom = toZoom, toZoom = fromZoom)
+}
 
 /**
  * Persists [CaptureSettings] across app restarts as a single JSON file — same
@@ -179,6 +184,19 @@ class SettingsStore @Inject constructor(
         }.getOrDefault(false)
     }
 
+    fun saveToolGuideSeen(key: String, seen: Boolean) {
+        val merged = readRawJson()
+        merged.put(key, seen)
+        file.writeText(merged.toString(2))
+    }
+
+    fun loadToolGuideSeen(key: String): Boolean {
+        if (!file.exists()) return false
+        return runCatching {
+            JSONObject(file.readText()).optBoolean(key, false)
+        }.getOrDefault(false)
+    }
+
     fun saveDollyConfig(config: DollyConfig) {
         val merged = readRawJson()
         merged.put(
@@ -223,16 +241,30 @@ class SettingsStore @Inject constructor(
         put("proModeEnabled", s.proModeEnabled)
         put("effectCustomization", JSONObject().apply {
             put("ditherColor", s.effectCustomization.ditherColor.name)
+            put("ditherColorMode", s.effectCustomization.ditherColorMode.name)
+            put("ditherUseCustomColor", s.effectCustomization.ditherUseCustomColor)
+            put("ditherCustomHue", s.effectCustomization.ditherCustomHue.toDouble())
+            put("ditherInvert", s.effectCustomization.ditherInvert)
             put("ditherDotScale", s.effectCustomization.ditherDotScale.toDouble())
             put("ditherContrast", s.effectCustomization.ditherContrast.toDouble())
             put("secondaryParam", s.effectCustomization.secondaryParam.toDouble())
             put("asciiGlyphMode", s.effectCustomization.asciiGlyphMode.name)
             put("asciiColorMode", s.effectCustomization.asciiColorMode.name)
+            put("asciiUseCustomColor", s.effectCustomization.asciiUseCustomColor)
+            put("asciiCustomHue", s.effectCustomization.asciiCustomHue.toDouble())
+            put("asciiInvert", s.effectCustomization.asciiInvert)
             put("ruttEtraColorMode", s.effectCustomization.ruttEtraColorMode.name)
             put("ruttEtraPhosphor", s.effectCustomization.ruttEtraPhosphor.name)
             put("ruttEtraCustomHue", s.effectCustomization.ruttEtraCustomHue.toDouble())
+            put("ruttEtraInvert", s.effectCustomization.ruttEtraInvert)
             put("ruttEtraRelief", s.effectCustomization.ruttEtraRelief.toDouble())
             put("ruttEtraLineCount", s.effectCustomization.ruttEtraLineCount)
+            put("crtPvmMode", s.effectCustomization.crtPvmMode.name)
+            put("crtPvmIntensity", s.effectCustomization.crtPvmIntensity.toDouble())
+            put("rgbEchoMode", s.effectCustomization.rgbEchoMode.name)
+            put("rgbEchoIntensity", s.effectCustomization.rgbEchoIntensity.toDouble())
+            put("silkscreenMode", s.effectCustomization.silkscreenMode.name)
+            put("silkscreenIntensity", s.effectCustomization.silkscreenIntensity.toDouble())
         })
         put("focusDiopters", s.focusDiopters.toDouble())
         put("processing", JSONObject().apply {
@@ -379,6 +411,22 @@ class SettingsStore @Inject constructor(
                 ditherColor = runCatching {
                     DitherColorPreset.valueOf(fx?.optString("ditherColor").orEmpty())
                 }.getOrDefault(defaults.effectCustomization.ditherColor),
+                ditherColorMode = runCatching {
+                    RuttEtraColorMode.valueOf(fx?.optString("ditherColorMode").orEmpty())
+                }.getOrDefault(defaults.effectCustomization.ditherColorMode),
+                ditherUseCustomColor = fx?.optBoolean(
+                    "ditherUseCustomColor",
+                    defaults.effectCustomization.ditherUseCustomColor,
+                ) ?: defaults.effectCustomization.ditherUseCustomColor,
+                ditherCustomHue = fx?.optDouble(
+                    "ditherCustomHue",
+                    defaults.effectCustomization.ditherCustomHue.toDouble(),
+                )?.toFloat()?.let { ((it % 360f) + 360f) % 360f }
+                    ?: defaults.effectCustomization.ditherCustomHue,
+                ditherInvert = fx?.optBoolean(
+                    "ditherInvert",
+                    defaults.effectCustomization.ditherInvert,
+                ) ?: defaults.effectCustomization.ditherInvert,
                 ditherDotScale = fx?.optDouble(
                     "ditherDotScale",
                     defaults.effectCustomization.ditherDotScale.toDouble(),
@@ -397,6 +445,19 @@ class SettingsStore @Inject constructor(
                 asciiColorMode = runCatching {
                     AsciiColorMode.valueOf(fx?.optString("asciiColorMode").orEmpty())
                 }.getOrDefault(defaults.effectCustomization.asciiColorMode),
+                asciiUseCustomColor = fx?.optBoolean(
+                    "asciiUseCustomColor",
+                    defaults.effectCustomization.asciiUseCustomColor,
+                ) ?: defaults.effectCustomization.asciiUseCustomColor,
+                asciiCustomHue = fx?.optDouble(
+                    "asciiCustomHue",
+                    defaults.effectCustomization.asciiCustomHue.toDouble(),
+                )?.toFloat()?.let { ((it % 360f) + 360f) % 360f }
+                    ?: defaults.effectCustomization.asciiCustomHue,
+                asciiInvert = fx?.optBoolean(
+                    "asciiInvert",
+                    defaults.effectCustomization.asciiInvert,
+                ) ?: defaults.effectCustomization.asciiInvert,
                 ruttEtraColorMode = runCatching {
                     RuttEtraColorMode.valueOf(fx?.optString("ruttEtraColorMode").orEmpty())
                 }.getOrDefault(defaults.effectCustomization.ruttEtraColorMode),
@@ -408,12 +469,37 @@ class SettingsStore @Inject constructor(
                     defaults.effectCustomization.ruttEtraCustomHue.toDouble(),
                 )?.toFloat()?.let { ((it % 360f) + 360f) % 360f }
                     ?: defaults.effectCustomization.ruttEtraCustomHue,
+                ruttEtraInvert = fx?.optBoolean(
+                    "ruttEtraInvert",
+                    defaults.effectCustomization.ruttEtraInvert,
+                ) ?: defaults.effectCustomization.ruttEtraInvert,
                 ruttEtraRelief = fx?.optDouble(
                     "ruttEtraRelief",
                     defaults.effectCustomization.ruttEtraRelief.toDouble(),
                 )?.toFloat()?.coerceIn(0f, 1f) ?: defaults.effectCustomization.ruttEtraRelief,
                 ruttEtraLineCount = (fx?.optInt("ruttEtraLineCount", defaults.effectCustomization.ruttEtraLineCount)
                     ?: defaults.effectCustomization.ruttEtraLineCount).coerceIn(64, 160),
+                crtPvmMode = runCatching {
+                    CrtPvmMode.valueOf(fx?.optString("crtPvmMode").orEmpty())
+                }.getOrDefault(defaults.effectCustomization.crtPvmMode),
+                crtPvmIntensity = fx?.optDouble(
+                    "crtPvmIntensity",
+                    defaults.effectCustomization.crtPvmIntensity.toDouble(),
+                )?.toFloat()?.coerceIn(0f, 1f) ?: defaults.effectCustomization.crtPvmIntensity,
+                rgbEchoMode = runCatching {
+                    RgbEchoMode.valueOf(fx?.optString("rgbEchoMode").orEmpty())
+                }.getOrDefault(defaults.effectCustomization.rgbEchoMode),
+                rgbEchoIntensity = fx?.optDouble(
+                    "rgbEchoIntensity",
+                    defaults.effectCustomization.rgbEchoIntensity.toDouble(),
+                )?.toFloat()?.coerceIn(0f, 1f) ?: defaults.effectCustomization.rgbEchoIntensity,
+                silkscreenMode = runCatching {
+                    SilkscreenMode.valueOf(fx?.optString("silkscreenMode").orEmpty())
+                }.getOrDefault(defaults.effectCustomization.silkscreenMode),
+                silkscreenIntensity = fx?.optDouble(
+                    "silkscreenIntensity",
+                    defaults.effectCustomization.silkscreenIntensity.toDouble(),
+                )?.toFloat()?.coerceIn(0f, 1f) ?: defaults.effectCustomization.silkscreenIntensity,
             ),
             watermark = WatermarkSettings(
                 enabled = wm?.optBoolean("enabled", defaults.watermark.enabled) ?: defaults.watermark.enabled,

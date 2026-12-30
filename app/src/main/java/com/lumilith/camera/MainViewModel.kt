@@ -202,7 +202,39 @@ class MainViewModel @Inject constructor(
     val dollyConfig = MutableStateFlow(settingsStore.loadDollyConfig())
     val dollyRunning = MutableStateFlow(false)
     val dollyAfPromptVisible = MutableStateFlow(false)
+    val dollyGuideVisible = MutableStateFlow(false)
+    val doubleExposureGuideVisible = MutableStateFlow(false)
+    private var hasSeenDollyGuide: Boolean = settingsStore.loadToolGuideSeen("dollyGuideSeen")
+    private var hasSeenDoubleExposureGuide: Boolean = settingsStore.loadToolGuideSeen("doubleExposureGuideSeen")
     private var dollyJob: Job? = null
+
+    fun openDollyGuide() {
+        dollyGuideVisible.value = true
+    }
+
+    fun dismissDollyGuide() {
+        dollyGuideVisible.value = false
+        if (!hasSeenDollyGuide) {
+            hasSeenDollyGuide = true
+            viewModelScope.launch(Dispatchers.IO) {
+                settingsStore.saveToolGuideSeen("dollyGuideSeen", true)
+            }
+        }
+    }
+
+    fun openDoubleExposureGuide() {
+        doubleExposureGuideVisible.value = true
+    }
+
+    fun dismissDoubleExposureGuide() {
+        doubleExposureGuideVisible.value = false
+        if (!hasSeenDoubleExposureGuide) {
+            hasSeenDoubleExposureGuide = true
+            viewModelScope.launch(Dispatchers.IO) {
+                settingsStore.saveToolGuideSeen("doubleExposureGuideSeen", true)
+            }
+        }
+    }
 
     fun dismissRebrandNotice() {
         rebrandNoticeSeen.value = true
@@ -221,6 +253,10 @@ class MainViewModel @Inject constructor(
             uiMessage.value = "Double Exposure is available in Photo mode"
             return
         }
+        if (feature == CameraToolFeature.SELF_TIMER && isCine) {
+            uiMessage.value = "Self-Timer is available in Photo mode"
+            return
+        }
         val next = if (activeCameraFeature.value == feature) CameraToolFeature.NONE else feature
         if (next != CameraToolFeature.SELF_TIMER) {
             cancelSelfTimer()
@@ -232,8 +268,14 @@ class MainViewModel @Inject constructor(
                     doubleExposure.value = doubleExposure.value.copy(enabled = true)
                     uiMessage.value = "Double Exposure ON — shoot Frame 1"
                 }
+                if (!hasSeenDoubleExposureGuide) {
+                    doubleExposureGuideVisible.value = true
+                }
             }
             CameraToolFeature.DOLLY_ZOOM -> {
+                if (!hasSeenDollyGuide && !dollyRunning.value) {
+                    dollyGuideVisible.value = true
+                }
                 if (dollyRunning.value) return
             }
             CameraToolFeature.SELF_TIMER -> {
@@ -248,6 +290,12 @@ class MainViewModel @Inject constructor(
     }
 
     fun setSelfTimerDuration(seconds: Int) {
+        if (engine.settings.value.captureMode == CaptureMode.VIDEO) {
+            selfTimerDurationS.value = 0
+            cancelSelfTimer()
+            uiMessage.value = "Self-Timer is available in Photo mode"
+            return
+        }
         cancelSelfTimer()
         val allowed = if (seconds == 3 || seconds == 10) seconds else 0
         selfTimerDurationS.value = allowed
@@ -473,8 +521,14 @@ class MainViewModel @Inject constructor(
                     }
                     // Auto-dismiss mode-exclusive tools when switching between PHOTO and VIDEO.
                     val activeTool = activeCameraFeature.value
-                    if (mode == CaptureMode.VIDEO && activeTool == CameraToolFeature.DOUBLE_EXPOSURE) {
-                        activeCameraFeature.value = CameraToolFeature.NONE
+                    if (mode == CaptureMode.VIDEO) {
+                        if (activeTool == CameraToolFeature.DOUBLE_EXPOSURE || activeTool == CameraToolFeature.SELF_TIMER) {
+                            activeCameraFeature.value = CameraToolFeature.NONE
+                        }
+                        if (selfTimerDurationS.value != 0 || selfTimerCountdownS.value > 0) {
+                            cancelSelfTimer()
+                            selfTimerDurationS.value = 0
+                        }
                     } else if (mode == CaptureMode.PHOTO && activeTool == CameraToolFeature.DOLLY_ZOOM) {
                         activeCameraFeature.value = CameraToolFeature.NONE
                     }
@@ -1348,9 +1402,24 @@ class MainViewModel @Inject constructor(
             val s = engine.settings.value
             val stock = filmRepo.findStock(s.filmStockKey)
             if (stock != null) {
-                val params = filmRepo.buildLookParams(stock, s)
-                val lutBytes = if (reloadLut && s.colorPipelineMode == ColorPipelineMode.FILM_STOCK) {
-                    filmRepo.loadLutRgbBytes(stock)
+                val fxMode = FilmRepository.effectModeForKey(stock.key)
+                val usesLastFilmLut = fxMode == 5 || fxMode == 6
+                val baseStock = if (usesLastFilmLut) {
+                    filmRepo.findStock(s.lastFilmStockKey)
+                        ?.takeIf { !it.group.equals("EFFECTS", ignoreCase = true) }
+                        ?: filmRepo.findStock("portra400")
+                } else {
+                    null
+                }
+                val params = filmRepo.buildLookParams(stock, s, baseFilmStock = baseStock)
+                val lutTarget = baseStock ?: stock
+                val lutBytes = if (
+                    (reloadLut || usesLastFilmLut) &&
+                    s.colorPipelineMode == ColorPipelineMode.FILM_STOCK &&
+                    params.lutStrength > 0f &&
+                    lutTarget.lutFile.isNotBlank()
+                ) {
+                    filmRepo.loadLutRgbBytes(lutTarget)
                 } else {
                     null
                 }
@@ -1700,9 +1769,10 @@ class MainViewModel @Inject constructor(
     }
 
     fun saveDollyConfig(config: DollyConfig) {
+        val topo = zoomTopology.value
         val normalized = config.copy(
-            fromZoom = config.fromZoom.coerceIn(0.5f, 8.0f),
-            toZoom = config.toZoom.coerceIn(0.5f, 8.0f),
+            fromZoom = config.fromZoom.coerceIn(topo.minZoom, topo.maxZoom.coerceAtLeast(8.0f)),
+            toZoom = config.toZoom.coerceIn(topo.minZoom, topo.maxZoom.coerceAtLeast(8.0f)),
             durationS = config.durationS.coerceIn(0.5f, 30.0f),
         )
         dollyConfig.value = normalized
@@ -1713,6 +1783,23 @@ class MainViewModel @Inject constructor(
             settingsStore.saveDollyConfig(normalized)
         }
         uiMessage.value = "Dolly saved (${"%.1f".format(normalized.fromZoom)}x → ${"%.1f".format(normalized.toZoom)}x · ${"%.1f".format(normalized.durationS)}s)"
+    }
+
+    fun reverseDollyConfig() {
+        val reversed = dollyConfig.value.reversed()
+        saveDollyConfig(reversed)
+        uiMessage.value = "Dolly reversed: ${"%.1f".format(reversed.fromZoom)}x → ${"%.1f".format(reversed.toZoom)}x"
+    }
+
+    fun defaultDollyConfig(): DollyConfig {
+        val topo = zoomTopology.value
+        val widest = topo.minZoom.coerceIn(0.5f, 1.0f)
+        return DollyConfig(
+            fromZoom = widest,
+            toZoom = 3.0f.coerceIn(widest, topo.maxZoom.coerceAtLeast(3.0f)),
+            durationS = 3.5f,
+            ease = DollyEase.EASE_IN_OUT,
+        )
     }
 
     fun dismissDollyAfPrompt() {
@@ -1738,6 +1825,7 @@ class MainViewModel @Inject constructor(
         dollyJob?.cancel()
         dollyJob = null
         dollyRunning.value = false
+        engine.setDollySubjectTracking(false)
         if (sequenceTransport.value == SequenceTransport.RUNNING) {
             stopSequence()
         }
@@ -1763,33 +1851,50 @@ class MainViewModel @Inject constructor(
         val startZ = config.fromZoom.coerceIn(topo.minZoom, topo.maxZoom)
         val endZ = config.toZoom.coerceIn(topo.minZoom, topo.maxZoom)
         val durationMs = (config.durationS * 1000f).toLong().coerceAtLeast(500L)
-        val lockedDiopters = focusState.value.takeIf { it.locked }?.focusDiopters?.takeIf { it >= 0f }
+        val spanMinZ = minOf(startZ, endZ)
+        val spanMaxZ = maxOf(startZ, endZ)
+
+        // Pick ONE continuous physical sensor that cleanly covers [spanMinZ..spanMaxZ] so high-to-low
+        // moves (e.g. 5x -> 1x) never thrash mid-move sensor restarts, drop frames, or wipe AF lock.
+        val activeSensorId = engine.settings.value.sensorId
+        val moveSensorId: String? = if (isRecording.value) {
+            activeSensorId
+        } else {
+            val baseStop = topo.stops.lastOrNull { it.opticalZoom <= spanMinZ + 0.08f }
+                ?: topo.stops.minByOrNull { it.opticalZoom }
+            baseStop?.sensorId ?: activeSensorId
+        }
 
         dollyRunning.value = true
         uiMessage.value = "Dolly ${"%.1f".format(startZ)}x → ${"%.1f".format(endZ)}x (${"%.1f".format(durationMs / 1000f)}s)"
 
         dollyJob = viewModelScope.launch {
             try {
-                // Jump cleanly to start zoom (and switch sensor if needed when not recording)
+                // Keep tapped subject sharp with continuous subject-weighted AF throughout physical movement.
+                engine.setDollySubjectTracking(true)
+
                 val initialResolved = OpticalZoomMapper.resolveZoom(
                     topo,
                     startZ,
-                    lockedSensorId = if (isRecording.value) engine.settings.value.sensorId else null,
+                    lockedSensorId = moveSensorId,
                 )
                 uiZoomRatio.value = startZ
                 displayEquivFocalMm.value = initialResolved.equivFocalMm
-                if (!isRecording.value && engine.settings.value.sensorId != initialResolved.targetSensorId) {
+
+                // If we need a different starting lens (when not recording), switch FIRST and await STREAMING
+                // before starting the zoom timer so the start zoom (e.g. 5x) is never wiped by session reopen.
+                if (!isRecording.value && moveSensorId != null && engine.settings.value.sensorId != moveSensorId) {
                     val cur = engine.settings.value
-                    engine.setZoomRatio(initialResolved.sensorDigitalZoom)
-                    applyAndPersist(
-                        cur.copy(
-                            sensorId = initialResolved.targetSensorId,
-                            focusDiopters = lockedDiopters ?: cur.focusDiopters,
-                        ),
-                    )
-                } else {
-                    engine.setZoomRatio(initialResolved.sensorDigitalZoom)
+                    applyAndPersist(cur.copy(sensorId = moveSensorId))
+                    val waitDeadline = System.nanoTime() + 1_800_000_000L
+                    while (isActive && engine.state.value.phase != EnginePhase.STREAMING && System.nanoTime() < waitDeadline) {
+                        delay(25L)
+                    }
                 }
+
+                // Force-flush the starting zoom ratio immediately before beginning the timer.
+                engine.setZoomRatio(initialResolved.sensorDigitalZoom, forceImmediate = true)
+                delay(33L)
 
                 val startNs = System.nanoTime()
                 while (isActive) {
@@ -1798,28 +1903,27 @@ class MainViewModel @Inject constructor(
                     val targetZ = startZ + (endZ - startZ) * easedT
                     uiZoomRatio.value = targetZ
 
-                    val recLockedId = if (isRecording.value) engine.settings.value.sensorId else null
-                    val resolved = OpticalZoomMapper.resolveZoom(topo, targetZ, lockedSensorId = recLockedId)
+                    val resolved = OpticalZoomMapper.resolveZoom(topo, targetZ, lockedSensorId = moveSensorId)
                     displayEquivFocalMm.value = resolved.equivFocalMm
-
-                    val cur = engine.settings.value
-                    if (resolved.targetSensorId != cur.sensorId && recLockedId == null) {
-                        // Smooth optical sensor handoff preserving locked AF subject focus distance
-                        engine.setZoomRatio(resolved.sensorDigitalZoom)
-                        engine.applySettings(
-                            cur.copy(
-                                sensorId = resolved.targetSensorId,
-                                focusDiopters = lockedDiopters ?: cur.focusDiopters,
-                            ),
-                        )
-                    } else {
-                        engine.setZoomRatio(resolved.sensorDigitalZoom)
-                    }
+                    engine.setZoomRatio(
+                        resolved.sensorDigitalZoom,
+                        forceImmediate = (rawT >= 1f),
+                    )
 
                     if (rawT >= 1f) break
-                    delay(33L)
+                    delay(16L)
                 }
+
+                // Confirm final resting zoom matches endZ cleanly.
+                val finalResolved = OpticalZoomMapper.resolveZoom(topo, endZ, lockedSensorId = moveSensorId)
+                uiZoomRatio.value = endZ
+                displayEquivFocalMm.value = finalResolved.equivFocalMm
+                engine.setZoomRatio(finalResolved.sensorDigitalZoom, forceImmediate = true)
+                // Suppress unused warning on spanMaxZ check in case of future adaptive bounds.
+                @Suppress("UNUSED_EXPRESSION")
+                spanMaxZ
             } finally {
+                engine.setDollySubjectTracking(false)
                 dollyRunning.value = false
                 dollyJob = null
             }

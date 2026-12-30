@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <vector>
 #include <GLES3/gl3.h>
@@ -42,7 +44,13 @@ public:
                        int outPixelW, int outPixelH,
                        float frameSeed,
                        int rotDeg = 0,
-                       bool allowStab = true);
+                       bool allowStab = true,
+                       bool isStillCapture = false);
+
+    /** Thread-safe request to invalidate RGB Echo temporal history on the next GL frame. */
+    void requestLiveEffectHistoryReset() {
+        echoResetRequested_.store(true, std::memory_order_release);
+    }
 
     /** Render a cropped/full-res processed RGBA8 frame into [outRgba] for still JPEG capture. */
     bool captureStill(GLuint lutTex, int lutSize,
@@ -96,6 +104,11 @@ private:
                       int outPixelW, int outPixelH,
                       int rotDeg,
                       int outputRotDeg);
+    bool ensureEchoResources(int targetW, int targetH);
+    void releaseEchoResources();
+    void updateRgbEchoHistory(GLuint lutTex, int lutSize, const LookParams& look,
+                              bool allowLut, float timeSec);
+    float currentWrappedTimeSec();
     void cacheUniforms();
     GLuint compileProgram(const char* vs, const char* fs);
 
@@ -172,13 +185,25 @@ private:
         GLint zebras = -1, zebraHi = -1, peaking = -1, peakGain = -1;
         GLint effectMode = -1;
         GLint effectScale = -1, effectContrast = -1, effectTint = -1;
-        GLint effectVariant = -1, effectColorMode = -1;
+        GLint effectVariant = -1, effectColorMode = -1, effectInvert = -1;
+        GLint effectSubMode = -1, effectIntensity = -1, timeSec = -1;
+        GLint echoPrevTex = -1, echoHasHistory = -1;
         GLint dofBlur = -1, focusUv = -1;
     } uComp_;
+
+    struct EchoUpdateUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint linearTex = -1, lut = -1, prevEchoTex = -1;
+        GLint linearScale = -1, filmEnabled = -1, filmScale = -1, vignette = -1;
+        GLint mono = -1, monoMix = -1;
+        GLint lutEnabled = -1, lutSize = -1, lutStrength = -1;
+        GLint effectSubMode = -1, effectIntensity = -1, hasHistory = -1;
+    } uEcho_;
 
     struct RuttPrefilterUniforms {
         GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
         GLint linearTex = -1, linearScale = -1, filmScale = -1, texelSize = -1;
+        GLint invert = -1;
     } uRuttPre_;
 
     struct RuttRibbonUniforms {
@@ -270,6 +295,22 @@ private:
     GLuint ruttVao_ = 0, ruttVbo_ = 0;
     int ruttVertexCount_ = 0;
     bool ruttPreValid_ = false;
+
+    // Lazy-allocated RGB Echo ping-pong GL_RGBA8 FBO pair (capped 1080p max, canonical sensor UV space)
+    GLuint echoProg_ = 0;
+    GLuint echoFbo_[2] = {0, 0};
+    GLuint echoTex_[2] = {0, 0};
+    int echoWidth_ = 0;
+    int echoHeight_ = 0;
+    int echoWriteIdx_ = 0;
+    int echoReadIdx_ = 0;
+    bool echoHistoryValid_ = false;
+    int lastEchoEffectMode_ = -1;
+    int lastEchoSubMode_ = -1;
+    uint32_t lastEchoFrameCounter_ = 0xFFFFFFFFu;
+    std::atomic<bool> echoResetRequested_{false};
+    std::chrono::steady_clock::time_point startTime_{};
+    bool startTimeInit_ = false;
 
     // Smoothed auto-key scanner state
     float smoothedKeyEv_ = 0.0f;

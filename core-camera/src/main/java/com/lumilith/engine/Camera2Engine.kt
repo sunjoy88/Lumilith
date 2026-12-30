@@ -227,6 +227,7 @@ class Camera2Engine @Inject constructor(
     @Volatile private var lastObservedFocusDiopters: Float = -1f
     @Volatile private var virtualFocusX: Float = 0.5f
     @Volatile private var virtualFocusY: Float = 0.5f
+    @Volatile private var dollySubjectTrackingActive: Boolean = false
     private var afTimeoutJob: Job? = null
     private var afAutoReturnJob: Job? = null
     private val afGeneration = AtomicLong(0)
@@ -706,6 +707,9 @@ class Camera2Engine @Inject constructor(
         lastDynamicWhite = -1f
         val fmt = if (isRaw) NativePipeline.SOURCE_FORMAT_RAW16 else NativePipeline.SOURCE_FORMAT_YUV420
         val ok = NativePipeline.init(size.width, size.height, slots, s.whiteLevel, s.blackLevel, s.cfaPattern, fmt)
+        if (ok) {
+            NativePipeline.resetLiveEffectHistory()
+        }
         if (ok && !isRaw) {
             lastWbGain = DEFAULT_WB_GAIN
             NativePipeline.setWbGain(applyWbWarmth(DEFAULT_WB_GAIN))
@@ -1654,11 +1658,27 @@ class Camera2Engine @Inject constructor(
             val bestRange = CameraLifecyclePolicy.pickBestFpsRange(
                 targetFps = cfg.fps,
                 availableRanges = availRanges,
-                allowVariableLowerBound = isPhotoAutoAe,
+                // Keep video & preview frame rates steady to stop AE/ISO oscillation flicker.
+                allowVariableLowerBound = isPhotoAutoAe && !recording && cfg.captureMode == com.lumilith.domain.CaptureMode.PHOTO,
                 motionState = effectiveMotion,
             )
             if (bestRange != null) {
                 b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(bestRange.first, bestRange.second))
+            }
+            val antibanding = when {
+                supports(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES,
+                    CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO) ->
+                    CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO
+                supports(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES,
+                    CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_60HZ) ->
+                    CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_60HZ
+                supports(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES,
+                    CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_50HZ) ->
+                    CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_50HZ
+                else -> null
+            }
+            if (antibanding != null) {
+                b.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, antibanding)
             }
             val aeRange = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
             val aeStep = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
@@ -1679,7 +1699,15 @@ class Camera2Engine @Inject constructor(
         val maxAfRegions = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
         val maxAeRegions = ch.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
         val region = activeAfRegion
-        if (focus >= 0f) {
+        if (dollySubjectTrackingActive && region != null &&
+            supports(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+        ) {
+            // Dolly Zoom physically moves the camera relative to the subject, so continuous AF
+            // locked onto the tapped subject region keeps it sharper than a frozen diopter distance.
+            b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            if (maxAfRegions > 0) b.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
+            if (maxAeRegions > 0 && cfg.exposure.auto) b.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
+        } else if (focus >= 0f) {
             if (supports(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES, CameraMetadata.CONTROL_AF_MODE_OFF)) {
                 b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
             }
@@ -1851,6 +1879,9 @@ class Camera2Engine @Inject constructor(
 
     override fun setPreviewSurface(surface: Surface?) {
         NativePipeline.setPreviewSurface(surface)
+        if (surface != null) {
+            NativePipeline.resetLiveEffectHistory()
+        }
     }
 
     override fun setScopeConfig(config: ScopeConfig) {
@@ -1994,15 +2025,26 @@ class Camera2Engine @Inject constructor(
         }
     }
 
-    override fun setZoomRatio(ratio: Float) {
+    override fun setZoomRatio(ratio: Float, forceImmediate: Boolean) {
         val clamped = ratio.coerceIn(0.4f, 16f)
         dynZoom = clamped
         pushDigitalZoomToNative()
         val now = System.nanoTime()
-        if (now - lastZoomRequestNs >= 45_000_000L) {
+        if (forceImmediate || now - lastZoomRequestNs >= 33_000_000L) {
             lastZoomRequestNs = now
             updateRepeating()
         }
+    }
+
+    override fun setDollySubjectTracking(active: Boolean) {
+        synchronized(afStateLock) {
+            dollySubjectTrackingActive = active
+            if (active) {
+                afAutoReturnJob?.cancel()
+                afAutoReturnJob = null
+            }
+        }
+        updateRepeating()
     }
 
     override fun startZoomRamp(fromRatio: Float, toRatio: Float, durationMs: Long) {
@@ -2682,7 +2724,10 @@ class Camera2Engine @Inject constructor(
                 effectTintB = params.effectTintB,
                 effectVariant = params.effectVariant,
                 effectColorMode = params.effectColorMode,
+                effectInvert = params.effectInvert,
                 ruttEtraLines = params.ruttEtraLines,
+                effectSubMode = params.effectSubMode,
+                effectIntensity = params.effectIntensity,
             )
             if (pushLut) {
                 lastFilmLutBytes?.let { bytes ->

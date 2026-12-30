@@ -16,6 +16,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -204,6 +206,8 @@ fun CameraScreen(viewModel: MainViewModel) {
     val dollyConfig by viewModel.dollyConfig.collectAsState()
     val dollyRunning by viewModel.dollyRunning.collectAsState()
     val dollyAfPromptVisible by viewModel.dollyAfPromptVisible.collectAsState()
+    val dollyGuideVisible by viewModel.dollyGuideVisible.collectAsState()
+    val doubleExposureGuideVisible by viewModel.doubleExposureGuideVisible.collectAsState()
 
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var dollySheetOpen by remember { mutableStateOf(false) }
@@ -318,6 +322,8 @@ fun CameraScreen(viewModel: MainViewModel) {
     BackHandler(
         enabled = feedbackDraft != null ||
             selfTimerCountdownS > 0 ||
+            dollyGuideVisible ||
+            doubleExposureGuideVisible ||
             dollyAfPromptVisible ||
             dollySheetOpen ||
             featureMenuOpen ||
@@ -330,6 +336,8 @@ fun CameraScreen(viewModel: MainViewModel) {
         when {
             feedbackDraft != null -> viewModel.dismissFeedbackSheet()
             selfTimerCountdownS > 0 -> viewModel.cancelSelfTimer()
+            dollyGuideVisible -> viewModel.dismissDollyGuide()
+            doubleExposureGuideVisible -> viewModel.dismissDoubleExposureGuide()
             dollyAfPromptVisible -> viewModel.dismissDollyAfPrompt()
             dollySheetOpen -> dollySheetOpen = false
             featureMenuOpen -> featureMenuOpen = false
@@ -773,9 +781,27 @@ fun CameraScreen(viewModel: MainViewModel) {
             },
         )
 
+        // Non-modal translucent Effects bottom sheet (no dim backdrop — upper viewfinder stays clear & live)
+        AnimatedVisibility(
+            visible = effectCustomizerOpen && activeStockIsEffect && activeStock != null && activeSheet == ActiveSheet.NONE,
+            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(150)),
+            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(120)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            activeStock?.let { stock ->
+                K1000EffectBottomSheet(
+                    effectKey = stock.key,
+                    customization = settings.effectCustomization,
+                    onUpdate = { viewModel.updateEffectCustomization(it) },
+                    onClose = { effectCustomizerOpen = false },
+                )
+            }
+        }
+
         if (dollySheetOpen) {
             DollyConfigSheet(
                 initialConfig = dollyConfig,
+                defaultConfig = viewModel.defaultDollyConfig(),
                 onSave = { config ->
                     viewModel.saveDollyConfig(config)
                     dollySheetOpen = false
@@ -785,6 +811,18 @@ fun CameraScreen(viewModel: MainViewModel) {
                     viewModel.runDollyMove(config)
                 },
                 onDismiss = { dollySheetOpen = false },
+            )
+        }
+
+        if (dollyGuideVisible) {
+            DollyZoomGuideOverlay(
+                onDismiss = { viewModel.dismissDollyGuide() },
+            )
+        }
+
+        if (doubleExposureGuideVisible) {
+            DoubleExposureGuideOverlay(
+                onDismiss = { viewModel.dismissDoubleExposureGuide() },
             )
         }
 
@@ -808,6 +846,8 @@ fun CameraScreen(viewModel: MainViewModel) {
             !coachMarksCompleted &&
             activeSheet == ActiveSheet.NONE &&
             !dollySheetOpen &&
+            !dollyGuideVisible &&
+            !doubleExposureGuideVisible &&
             !dollyAfPromptVisible &&
             feedbackDraft == null
         ) {
@@ -1790,19 +1830,11 @@ private fun K1000ViewfinderStage(
                         ),
                 )
 
-                // Landscape effect customizer panel positioned cleanly above the telemetry strip
-                if (isLandscape && effectCustomizerOpen && activeStockIsEffect && activeStockKey != null && activeSheet == ActiveSheet.NONE) {
-                    K1000EffectCustomizerPanel(
-                        effectKey = activeStockKey,
-                        customization = settings.effectCustomization,
-                        onUpdate = onUpdateEffectCustomization,
-                        onClose = onCloseEffectCustomizer,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .widthIn(max = 420.dp)
-                            .padding(start = 16.dp, end = 64.dp, bottom = 44.dp),
-                    )
-                }
+                // Suppress unused parameter lint while FX tuning uses the root non-modal bottom sheet.
+                @Suppress("UNUSED_EXPRESSION")
+                onUpdateEffectCustomization
+                @Suppress("UNUSED_EXPRESSION")
+                onCloseEffectCustomizer
 
                 // Landscape Pro manual controls strip positioned above the telemetry strip
                 if (isLandscape && settings.proModeEnabled && activeSheet == ActiveSheet.NONE && !isRecording && !(effectCustomizerOpen && activeStockIsEffect)) {
@@ -1839,10 +1871,13 @@ private fun K1000ViewfinderStage(
                         onToggleMenu = onToggleFeatureMenu,
                         onSelectFeature = onSelectFeature,
                         onToggleDolly = onToggleDolly,
+                        onReverseDolly = { viewModel.reverseDollyConfig() },
+                        onOpenDollyGuide = { viewModel.openDollyGuide() },
                         onOpenDollySettings = onOpenDollySettings,
                         onToggleDoubleExposure = { viewModel.toggleDoubleExposure() },
                         onSetDoubleExposureBlend = { viewModel.setDoubleExposureBlend(it) },
                         onResetDoubleExposure = { viewModel.cancelDoubleExposure(disableMode = false) },
+                        onOpenDoubleExposureGuide = { viewModel.openDoubleExposureGuide() },
                         onSetSelfTimer = { viewModel.setSelfTimerDuration(it) },
                         onTriggerBounds = onFeatureMenuBounds,
                         modifier = Modifier
@@ -1938,22 +1973,13 @@ private fun K1000PortraitThumbDeck(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(if (settings.proModeEnabled) 12.dp else 14.dp),
         ) {
-            // Live Effect customizer panel opened from the micro-icon beneath an active effect
-            AnimatedVisibility(
-                visible = effectCustomizerOpen && activeStockIsEffect && activeStock != null,
-                enter = fadeIn(tween(140)) + expandVertically(expandFrom = Alignment.Bottom),
-                exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
-            ) {
-                activeStock?.let { stock ->
-                    K1000EffectCustomizerPanel(
-                        effectKey = stock.key,
-                        customization = settings.effectCustomization,
-                        onUpdate = onUpdateEffectCustomization,
-                        onClose = onCloseEffectCustomizer,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                    )
-                }
-            }
+            // Effects customization is presented via the root non-modal translucent bottom sheet.
+            @Suppress("UNUSED_EXPRESSION")
+            effectCustomizerOpen
+            @Suppress("UNUSED_EXPRESSION")
+            onUpdateEffectCustomization
+            @Suppress("UNUSED_EXPRESSION")
+            onCloseEffectCustomizer
 
             // Pro manual controls strip placed between the zoom toggles and the telemetry strip
             AnimatedVisibility(
@@ -2679,10 +2705,13 @@ private fun CameraFeatureMenuAndRail(
     onToggleMenu: () -> Unit,
     onSelectFeature: (CameraToolFeature) -> Unit,
     onToggleDolly: () -> Unit,
+    onReverseDolly: () -> Unit,
+    onOpenDollyGuide: () -> Unit,
     onOpenDollySettings: () -> Unit,
     onToggleDoubleExposure: () -> Unit,
     onSetDoubleExposureBlend: (DoubleExposureBlend) -> Unit,
     onResetDoubleExposure: () -> Unit,
+    onOpenDoubleExposureGuide: () -> Unit,
     onSetSelfTimer: (Int) -> Unit,
     onTriggerBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -2734,6 +2763,37 @@ private fun CameraFeatureMenuAndRail(
                                 onToggleDolly()
                             },
                         )
+                        RailChipButton(
+                            label = "⇄",
+                            active = false,
+                            activeBg = Color(0xFF1B1D22),
+                            activeFg = K1000WarmAmber,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onReverseDolly()
+                            },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1B1D22))
+                                .border(1.dp, K1000Outline, CircleShape)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenDollyGuide()
+                                }
+                                .semantics { contentDescription = "Dolly zoom guide" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "?",
+                                color = K1000WarmAmber,
+                                fontSize = 13.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
@@ -2831,6 +2891,27 @@ private fun CameraFeatureMenuAndRail(
                                 )
                             }
                         }
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1B1D22))
+                                .border(1.dp, K1000Outline, CircleShape)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenDoubleExposureGuide()
+                                }
+                                .semantics { contentDescription = "Double exposure guide" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "?",
+                                color = K1000WarmAmber,
+                                fontSize = 12.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
 
                     CameraToolFeature.SELF_TIMER -> {
@@ -2911,8 +2992,12 @@ private fun CameraFeatureMenuAndRail(
                     icon = LumilithIcons.Timer,
                     label = "Self-Timer",
                     selected = activeFeature == CameraToolFeature.SELF_TIMER,
-                    enabled = !isRecording,
-                    badge = if (selfTimerDurationS > 0) "${selfTimerDurationS}S" else null,
+                    enabled = !isCine && !isRecording,
+                    badge = when {
+                        isCine -> "PHOTO"
+                        selfTimerDurationS > 0 -> "${selfTimerDurationS}S"
+                        else -> null
+                    },
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectFeature(CameraToolFeature.SELF_TIMER)

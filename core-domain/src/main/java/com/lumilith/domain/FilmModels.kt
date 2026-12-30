@@ -156,7 +156,7 @@ data class FilmLookParams(
     val cropAspect: Float = 0f,
     val dateStampText: String = "",
     val warmBias: Float = 0f,
-    /** Real-time GPU effect shader mode: 0 = none, 1 = stipple dither, 2 = vibrant ASCII, 4 = Rutt-Etra. */
+    /** Real-time GPU effect shader mode: 0 = none, 1 = dither, 2 = ASCII, 4 = Rutt-Etra, 5 = CRT PVM, 6 = RGB Echo, 7 = Silkscreen. */
     val effectMode: Int = 0,
     /** Dot pitch / cell scale / Rutt-Etra relief multiplier. */
     val effectScale: Float = 1.0f,
@@ -168,10 +168,16 @@ data class FilmLookParams(
     val effectTintB: Float = 0.96f,
     /** Sub-mode variant (ASCII: 0 = symbols ramp, 1 = binary 0/1). */
     val effectVariant: Int = 0,
-    /** Color mode (ASCII: 0 = true color, 1 = monochrome; Rutt-Etra: 0 = monochrome, 1 = color). */
+    /** Unified color mode for Dither, ASCII, and Rutt-Etra: 0 = monochrome, 1 = color. */
     val effectColorMode: Int = 0,
+    /** Negative (luminance/polarity invert) mode for Dither, ASCII, and Rutt-Etra: 0 = off, 1 = on. */
+    val effectInvert: Int = 0,
     /** Horizontal scanline count for Rutt-Etra vector oscilloscope (64..160). */
     val ruttEtraLines: Int = 112,
+    /** Mode detent for CRT PVM (0=PVM,1=VHS), RGB Echo (0=CMY,1=PRISM,2=GHOST), Silkscreen (0..2). */
+    val effectSubMode: Int = 0,
+    /** Normalized intensity / trail / offset control (0.0..1.0) for CRT PVM, RGB Echo, Silkscreen. */
+    val effectIntensity: Float = 0.6f,
 )
 
 /** Film recipe & exposure data recorded into photo EXIF / gallery metadata. */

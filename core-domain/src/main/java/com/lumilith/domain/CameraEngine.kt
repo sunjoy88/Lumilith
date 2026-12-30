@@ -86,7 +86,14 @@ interface CameraEngine {
     fun startZoomRamp(fromRatio: Float, toRatio: Float, durationMs: Long)
 
     /** Set interactive digital zoom ratio (`1.0f` = uncropped sensor FOV). */
-    fun setZoomRatio(ratio: Float) {}
+    fun setZoomRatio(ratio: Float, forceImmediate: Boolean = false) {}
+
+    /**
+     * When active during a Dolly Zoom move, keeps continuous video AF weighted on the
+     * last tapped subject region (instead of freezing LENS_FOCUS_DISTANCE) so walking
+     * forward/backward keeps the subject sharp. Manual MF overrides still hold focus.
+     */
+    fun setDollySubjectTracking(active: Boolean) {}
 
     /** Current clockwise GL preview rotation (0, 90, 180, 270) applied to raw sensor frames. */
     val previewRotationDeg: StateFlow<Int>

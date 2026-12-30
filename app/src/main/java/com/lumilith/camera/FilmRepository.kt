@@ -159,10 +159,18 @@ class FilmRepository @Inject constructor(
         stock: FilmStock,
         settings: CaptureSettings,
         dateStampText: String = "",
+        baseFilmStock: FilmStock? = null,
     ): FilmLookParams {
         val filmOn = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK
         val effectMode = effectModeForKey(stock.key)
         val isEffect = effectMode != 0
+        // Only CRT PVM (5) and RGB Echo (6) apply the user's selected film stock LUT underneath.
+        val usesFilmLut = effectMode == 0 || effectMode == 5 || effectMode == 6
+        val lutSource = if (effectMode == 5 || effectMode == 6) {
+            baseFilmStock?.takeIf { !it.group.equals("EFFECTS", ignoreCase = true) } ?: stock
+        } else {
+            stock
+        }
         val fx = settings.effectCustomization
         val ruttRgb = fx.resolvedRuttEtraRgb()
         val effectiveScale = when (effectMode) {
@@ -176,58 +184,86 @@ class FilmRepository @Inject constructor(
             1 -> fx.ditherContrast
             else -> fx.secondaryParam
         }
+        val ditherRgb = fx.resolvedDitherRgb()
+        val asciiRgb = fx.resolvedAsciiRgb()
         val tintR = when (effectMode) {
-            1 -> fx.ditherColor.r
-            2 -> fx.asciiColorMode.r
+            1 -> ditherRgb.first
+            2 -> asciiRgb.first
             4 -> ruttRgb.first
-            else -> fx.ditherColor.r
+            else -> ditherRgb.first
         }
         val tintG = when (effectMode) {
-            1 -> fx.ditherColor.g
-            2 -> fx.asciiColorMode.g
+            1 -> ditherRgb.second
+            2 -> asciiRgb.second
             4 -> ruttRgb.second
-            else -> fx.ditherColor.g
+            else -> ditherRgb.second
         }
         val tintB = when (effectMode) {
-            1 -> fx.ditherColor.b
-            2 -> fx.asciiColorMode.b
+            1 -> ditherRgb.third
+            2 -> asciiRgb.third
             4 -> ruttRgb.third
-            else -> fx.ditherColor.b
+            else -> ditherRgb.third
         }
         val effectVariant = when (effectMode) {
             2 -> if (fx.asciiGlyphMode == com.lumilith.domain.AsciiGlyphMode.BINARY) 1 else 0
             else -> 0
         }
+        // Unified across Dither, ASCII, and Rutt-Etra: 0 = MONOTONE, 1 = COLOR.
         val effectColorMode = when (effectMode) {
-            2 -> if (fx.asciiColorMode.isMonochrome) 1 else 0
+            1 -> if (fx.ditherColorMode == com.lumilith.domain.RuttEtraColorMode.COLOR) 1 else 0
+            2 -> if (fx.asciiColorMode.isMonochrome && !fx.asciiUseCustomColor) 0 else if (fx.asciiUseCustomColor) 0 else 1
             4 -> if (fx.ruttEtraColorMode == com.lumilith.domain.RuttEtraColorMode.COLOR) 1 else 0
             else -> 0
         }
+        val effectInvert = when (effectMode) {
+            1 -> if (fx.ditherInvert) 1 else 0
+            2 -> if (fx.asciiInvert) 1 else 0
+            4 -> if (fx.ruttEtraInvert) 1 else 0
+            else -> 0
+        }
+        val effectSubMode = when (effectMode) {
+            5 -> fx.crtPvmMode.id
+            6 -> fx.rgbEchoMode.id
+            7 -> fx.silkscreenMode.id
+            else -> 0
+        }
+        val effectIntensity = when (effectMode) {
+            5 -> fx.crtPvmIntensity.coerceIn(0f, 1f)
+            6 -> fx.rgbEchoIntensity.coerceIn(0f, 1f)
+            7 -> fx.silkscreenIntensity.coerceIn(0f, 1f)
+            else -> 0.6f
+        }
+        val applyLutNow = usesFilmLut && lutSource.lutFile.isNotBlank()
         return FilmLookParams(
             enabled = filmOn,
-            isCineonFilmPipeline = !isEffect,
+            isCineonFilmPipeline = usesFilmLut,
             stockIndex = stock.index,
             stockKey = stock.key,
             stockName = stock.fullName,
-            lutAssetPath = stock.lutFile,
-            expectedLookHash = stock.lookHash,
-            evOffset = stock.ev + settings.filmPushEv,
+            lutAssetPath = if (applyLutNow) lutSource.lutFile else "",
+            expectedLookHash = if (applyLutNow) lutSource.lookHash else 0L,
+            evOffset = (if (usesFilmLut) lutSource.ev else stock.ev) + settings.filmPushEv,
             pushEv = settings.filmPushEv,
             autoKeyTarget = 0.11f,
             autoKeyEnabled = true,
-            vignetteStrength = if (isEffect) 0f else 0.06f,
+            vignetteStrength = if (isEffect && !usesFilmLut) 0f else if (effectMode == 5) 0.04f else if (effectMode == 6) 0.05f else 0.06f,
             halationStrength = if (isEffect) 0f else stock.halation * settings.halationLevel.scale,
-            halationThreshold = stock.halThr,
-            halationTintR = stock.halTintR,
-            halationTintG = stock.halTintG,
-            halationTintB = stock.halTintB,
-            grainStrength = if (isEffect) 0f else stock.grain * settings.grainLevel.scale,
-            grainSize = stock.grainSize,
-            monochrome = stock.mono,
-            monoMixR = stock.monoMixR,
-            monoMixG = stock.monoMixG,
-            monoMixB = stock.monoMixB,
-            lutStrength = if (isEffect) 0f else 1.0f,
+            halationThreshold = lutSource.halThr,
+            halationTintR = lutSource.halTintR,
+            halationTintG = lutSource.halTintG,
+            halationTintB = lutSource.halTintB,
+            grainStrength = when {
+                effectMode == 7 -> 0f // Silkscreen strictly bypasses artificial film grain
+                isEffect && !usesFilmLut -> 0f
+                effectMode == 5 || effectMode == 6 -> lutSource.grain * settings.grainLevel.scale * 0.5f
+                else -> stock.grain * settings.grainLevel.scale
+            },
+            grainSize = lutSource.grainSize,
+            monochrome = if (usesFilmLut) lutSource.mono else false,
+            monoMixR = if (usesFilmLut) lutSource.monoMixR else 0f,
+            monoMixG = if (usesFilmLut) lutSource.monoMixG else 0f,
+            monoMixB = if (usesFilmLut) lutSource.monoMixB else 0f,
+            lutStrength = if (applyLutNow) 1.0f else 0f,
             cropAspect = settings.guideAspect,
             dateStampText = dateStampText,
             warmBias = settings.wbWarmthOffset,
@@ -239,7 +275,10 @@ class FilmRepository @Inject constructor(
             effectTintB = tintB,
             effectVariant = effectVariant,
             effectColorMode = effectColorMode,
+            effectInvert = effectInvert,
             ruttEtraLines = fx.ruttEtraLineCount.coerceIn(64, 160),
+            effectSubMode = effectSubMode,
+            effectIntensity = effectIntensity,
         )
     }
 
@@ -332,11 +371,17 @@ class FilmRepository @Inject constructor(
         const val EFFECT_KEY_DITHER = "fx_dither"
         const val EFFECT_KEY_ASCII = "fx_ascii"
         const val EFFECT_KEY_RUTT_ETRA = "fx_rutt_etra"
+        const val EFFECT_KEY_CRT_PVM = "fx_crt_pvm"
+        const val EFFECT_KEY_RGB_ECHO = "fx_rgb_echo"
+        const val EFFECT_KEY_SILKSCREEN = "fx_silkscreen"
 
         fun effectModeForKey(key: String?): Int = when (key) {
             EFFECT_KEY_DITHER -> 1
             EFFECT_KEY_ASCII -> 2
             EFFECT_KEY_RUTT_ETRA -> 4
+            EFFECT_KEY_CRT_PVM -> 5
+            EFFECT_KEY_RGB_ECHO -> 6
+            EFFECT_KEY_SILKSCREEN -> 7
             else -> 0
         }
 
@@ -453,6 +498,120 @@ class FilmRepository @Inject constructor(
                     textHex = "#EAE6DF",
                     numHex = "#FFB000",
                     numText = "CRT",
+                ),
+            ),
+            FilmStock(
+                index = 1005,
+                key = EFFECT_KEY_CRT_PVM,
+                brand = "FX",
+                name = "CRT PVM",
+                fullName = "CRT PVM",
+                process = "FX",
+                kind = "GPU",
+                group = "EFFECTS",
+                desc = "Trinitron broadcast monitor with scanlines, phosphor triads, chroma bleed, and VHS tracking mode.",
+                boxIso = 100,
+                balanceKelvin = 5500,
+                slide = false,
+                ev = 0.0f,
+                halation = 0f,
+                halThr = 0.99f,
+                halTintR = 1f,
+                halTintG = 1f,
+                halTintB = 1f,
+                grain = 0f,
+                grainSize = 1f,
+                mono = false,
+                monoMixR = 0f,
+                monoMixG = 0f,
+                monoMixB = 0f,
+                source = "lumilith",
+                state = "builtin",
+                lookHash = 0L,
+                lutFile = "",
+                badge = FilmBadge(
+                    bgHex = "#101418",
+                    bandHex = "#5A9E8F",
+                    accentHex = "#C89B3C",
+                    textHex = "#F2ECE1",
+                    numHex = "#5A9E8F",
+                    numText = "PVM",
+                ),
+            ),
+            FilmStock(
+                index = 1006,
+                key = EFFECT_KEY_RGB_ECHO,
+                brand = "FX",
+                name = "RGB Echo",
+                fullName = "RGB Echo",
+                process = "FX",
+                kind = "GPU",
+                group = "EFFECTS",
+                desc = "Live chromatic time-echo motion trails powered by your active film stock LUT.",
+                boxIso = 400,
+                balanceKelvin = 5500,
+                slide = false,
+                ev = 0.0f,
+                halation = 0f,
+                halThr = 0.99f,
+                halTintR = 1f,
+                halTintG = 1f,
+                halTintB = 1f,
+                grain = 0f,
+                grainSize = 1f,
+                mono = false,
+                monoMixR = 0f,
+                monoMixG = 0f,
+                monoMixB = 0f,
+                source = "lumilith",
+                state = "builtin",
+                lookHash = 0L,
+                lutFile = "",
+                badge = FilmBadge(
+                    bgHex = "#120F18",
+                    bandHex = "#D93626",
+                    accentHex = "#6CE5FF",
+                    textHex = "#F2ECE1",
+                    numHex = "#FFB000",
+                    numText = "RGB",
+                ),
+            ),
+            FilmStock(
+                index = 1007,
+                key = EFFECT_KEY_SILKSCREEN,
+                brand = "FX",
+                name = "Silkscreen",
+                fullName = "Silkscreen",
+                process = "FX",
+                kind = "GPU",
+                group = "EFFECTS",
+                desc = "4-colour hand-pulled poster print on archival paper with crisp dry-ink registration.",
+                boxIso = 100,
+                balanceKelvin = 5500,
+                slide = false,
+                ev = 0.0f,
+                halation = 0f,
+                halThr = 0.99f,
+                halTintR = 1f,
+                halTintG = 1f,
+                halTintB = 1f,
+                grain = 0f,
+                grainSize = 1f,
+                mono = false,
+                monoMixR = 0f,
+                monoMixG = 0f,
+                monoMixB = 0f,
+                source = "lumilith",
+                state = "builtin",
+                lookHash = 0L,
+                lutFile = "",
+                badge = FilmBadge(
+                    bgHex = "#141414",
+                    bandHex = "#D93626",
+                    accentHex = "#C89B3C",
+                    textHex = "#F2ECE1",
+                    numHex = "#F2ECE1",
+                    numText = "4CL",
                 ),
             ),
         )

@@ -429,6 +429,7 @@ bool GlDebayer::configureSource(int rawW, int rawH, float blackLevel,
     }
 
     if (!film_.configure(rawW_, rawH_, black_, white_, cfa_)) return false;
+    film_.requestLiveEffectHistoryReset();
     LOGI("GlDebayer: source %dx%d fmt=%d cfa=%d black=%.0f white=%.0f",
          rawW_, rawH_, sourceFormat_, cfa_, black_, white_);
     return glGetError() == GL_NO_ERROR;
@@ -459,6 +460,7 @@ void GlDebayer::setPreviewWindow(ANativeWindow* window) {
             // Never block the encode path on display vsync (set once on surface attach).
             eglSwapInterval(display_, 0);
         }
+        film_.requestLiveEffectHistoryReset();
         LOGI("GlDebayer: preview attached");
     }
 }
@@ -844,6 +846,10 @@ bool GlDebayer::uploadShadingMap(const float* rgb, int cols, int rows) {
 void GlDebayer::clearShadingMap() {
     if (shadingTex_) { glDeleteTextures(1, &shadingTex_); shadingTex_ = 0; }
     shadingCols_ = shadingRows_ = 0;
+}
+
+void GlDebayer::requestLiveEffectHistoryReset() {
+    film_.requestLiveEffectHistoryReset();
 }
 
 void GlDebayer::destroyContext() {

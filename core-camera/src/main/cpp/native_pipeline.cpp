@@ -576,9 +576,6 @@ void renderLoop() {
     int64_t frameIdx = 0;
     auto lastPreviewDrawTime = std::chrono::steady_clock::now() - std::chrono::seconds(1);
     constexpr auto kMaxPreviewInterval = std::chrono::milliseconds(66);
-    // Balanced thermal optimization: cap idle live viewfinder rendering to ~30 fps
-    // while keeping full cadence during MP4 recording, DNG bursts, and still capture.
-    constexpr auto kIdlePreviewInterval = std::chrono::milliseconds(33);
     int64_t prevOisPrimeIdx = -10;
     while (g_running.load(std::memory_order_acquire)) {
         processCommands();
@@ -623,14 +620,11 @@ void renderLoop() {
         const int ringDepth = g_ring.count();
         const auto now = std::chrono::steady_clock::now();
         const bool previewOverdue = (now - lastPreviewDrawTime) >= kMaxPreviewInterval;
-        const bool idlePacingReady = (now - lastPreviewDrawTime) >= kIdlePreviewInterval;
         const bool isActiveCapture = encodeThis || dngThis || captureStillThis;
-        // Keep the encoder flowing while guaranteeing the viewfinder never freezes;
-        // during idle preview, cap at ~30 fps to reduce heat and battery drain.
+        // Render full 60 fps live viewfinder when idle; during active recording/DNG,
+        // keep the encoder flowing while guaranteeing the viewfinder never stalls.
         const bool drawPreviewThis = g_gl.hasPreview() && (
-            isActiveCapture
-                ? (!(encodeThis || dngThis) || ringDepth <= 2 || previewOverdue)
-                : idlePacingReady
+            !isActiveCapture || !(encodeThis || dngThis) || ringDepth <= 2 || previewOverdue
         );
         if (drawPreviewThis || encodeThis || dngThis || captureStillThis) {
             g_gl.uploadFrame(data);
@@ -1067,9 +1061,14 @@ Java_com_lumilith_engine_NativePipeline_setFilmLook(
         jfloat lutStrength, jboolean bakeFilmInVideo, jint effectMode,
         jfloat effectScale, jfloat effectContrast,
         jfloat effectTintR, jfloat effectTintG, jfloat effectTintB,
-        jint effectVariant, jint effectColorMode,
-        jint ruttEtraLines) {
+        jint effectVariant, jint effectColorMode, jint effectInvert,
+        jint ruttEtraLines, jint effectSubMode, jfloat effectIntensity) {
     std::lock_guard<std::mutex> l(g_lookM);
+    const int nextMode = std::clamp(static_cast<int>(effectMode), 0, 7);
+    const int nextSubMode = std::clamp(static_cast<int>(effectSubMode), 0, 2);
+    if (nextMode != g_look.effectMode || (nextMode == 6 && nextSubMode != g_look.effectSubMode)) {
+        g_gl.requestLiveEffectHistoryReset();
+    }
     g_look.filmEnabled = filmEnabled ? 1 : 0;
     g_look.filmEvOffset = evOffset;
     g_look.filmAutoKeyTarget = autoKeyTarget;
@@ -1088,7 +1087,7 @@ Java_com_lumilith_engine_NativePipeline_setFilmLook(
     g_look.filmMonoMix[2] = monoMixB;
     g_look.filmLutStrength = lutStrength;
     g_look.bakeFilmInVideo = (bakeFilmInVideo == JNI_TRUE);
-    g_look.effectMode = std::clamp(static_cast<int>(effectMode), 0, 4);
+    g_look.effectMode = nextMode;
     g_look.effectScale = std::clamp(static_cast<float>(effectScale), 0.0f, 3.5f);
     g_look.effectContrast = std::clamp(static_cast<float>(effectContrast), 0.0f, 1.0f);
     g_look.effectTint[0] = std::clamp(static_cast<float>(effectTintR), 0.0f, 1.0f);
@@ -1096,7 +1095,18 @@ Java_com_lumilith_engine_NativePipeline_setFilmLook(
     g_look.effectTint[2] = std::clamp(static_cast<float>(effectTintB), 0.0f, 1.0f);
     g_look.effectVariant = std::clamp(static_cast<int>(effectVariant), 0, 4);
     g_look.effectColorMode = std::clamp(static_cast<int>(effectColorMode), 0, 1);
+    g_look.effectInvert = (effectInvert != 0) ? 1 : 0;
     g_look.ruttEtraLines = std::clamp(static_cast<int>(ruttEtraLines), 64, 160);
+    g_look.effectSubMode = nextSubMode;
+    g_look.effectIntensity = std::isfinite(effectIntensity)
+        ? std::clamp(static_cast<float>(effectIntensity), 0.0f, 1.0f)
+        : 0.6f;
+}
+
+JNIEXPORT void JNICALL
+Java_com_lumilith_engine_NativePipeline_resetLiveEffectHistory(JNIEnv*, jobject) {
+    // Thread-safe atomic flag; never invokes GL on caller/UI thread.
+    g_gl.requestLiveEffectHistoryReset();
 }
 
 JNIEXPORT void JNICALL
@@ -1162,6 +1172,7 @@ Java_com_lumilith_engine_NativePipeline_setFrameMotionDelta(JNIEnv*, jobject,
     g_look.frameDeltaV = std::isfinite(deltaV) ? std::clamp(deltaV, -0.12f, 0.12f) : 0.0f;
     if (resetTemporal == JNI_TRUE) {
         g_temporalResetPending = true;
+        g_gl.requestLiveEffectHistoryReset();
     }
 }
 
@@ -1178,13 +1189,20 @@ JNIEXPORT void JNICALL
 Java_com_lumilith_engine_NativePipeline_setPreviewRotation(JNIEnv*, jobject, jint degrees) {
     std::lock_guard<std::mutex> l(g_lookM);
     int r = ((degrees % 360) + 360) % 360;
-    g_look.previewRotDeg = r;
+    if (r != g_look.previewRotDeg) {
+        g_look.previewRotDeg = r;
+        g_gl.requestLiveEffectHistoryReset();
+    }
 }
 
 JNIEXPORT void JNICALL
 Java_com_lumilith_engine_NativePipeline_setCropAspect(JNIEnv*, jobject, jfloat aspect) {
     std::lock_guard<std::mutex> l(g_lookM);
-    g_look.cropAspect = (aspect > 0.05f) ? aspect : 0.0f;
+    const float next = (aspect > 0.05f) ? aspect : 0.0f;
+    if (std::fabs(next - g_look.cropAspect) > 0.005f) {
+        g_look.cropAspect = next;
+        g_gl.requestLiveEffectHistoryReset();
+    }
 }
 
 JNIEXPORT void JNICALL

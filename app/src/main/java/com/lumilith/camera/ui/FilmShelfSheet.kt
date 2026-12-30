@@ -997,6 +997,9 @@ fun FilmShelfSheet(
                                                         } else {
                                                             if (isCentered) K1000GoldenYellow else K1000EngravedWhite
                                                         }
+                                                        "fx_crt_pvm" -> Color(0xFF5A9E8F)
+                                                        "fx_rgb_echo" -> Color(0xFF6CE5FF)
+                                                        "fx_silkscreen" -> Color(settings.effectCustomization.silkscreenMode.swatches[2])
                                                         else -> if (isCentered) K1000GoldenYellow else K1000EngravedWhite
                                                     }
                                                     RecessedGaugeWell(

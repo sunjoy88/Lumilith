@@ -226,9 +226,41 @@ enum class RuttEtraPhosphor(
     }
 }
 
+/** Signal mode for the CRT PVM live broadcast monitor effect (0 extra FBOs). */
+enum class CrtPvmMode(val id: Int, val label: String) {
+    PVM(0, "PVM"),
+    VHS(1, "VHS"),
+}
+
+/** Chromatic decay preset for the RGB Echo live motion-trail effect (1 ping-pong FBO pair). */
+enum class RgbEchoMode(val id: Int, val label: String) {
+    CMY(0, "CMY"),
+    PRISM(1, "PRISM"),
+    GHOST(2, "GHOST"),
+}
+
+/** 4-colour curated ink palette for the standalone Silkscreen poster print effect (0 extra FBOs). */
+enum class SilkscreenMode(
+    val id: Int,
+    val label: String,
+    val swatches: List<Long>,
+) {
+    LUMILITH(0, "LUMILITH", listOf(0xFF111111, 0xFFD93626, 0xFFC89B3C, 0xFFF2ECE1)),
+    BAUHAUS(1, "BAUHAUS", listOf(0xFF141414, 0xFF1F4E8C, 0xFFE04328, 0xFFF3EDE0)),
+    WOODBLOCK(2, "WOODBLOCK", listOf(0xFF17191C, 0xFF264653, 0xFFD49A4A, 0xFFEFE9DC)),
+}
+
 /** Per-effect live tuning parameters shared across viewfinder, stills, and video. */
 data class EffectCustomization(
     val ditherColor: DitherColorPreset = DitherColorPreset.WHITE,
+    /** Dither rendering mode: single-ink monochrome vs. full-scene chroma stipple. */
+    val ditherColorMode: RuttEtraColorMode = RuttEtraColorMode.MONOTONE,
+    /** True when using [ditherCustomHue] instead of [ditherColor] preset swatch. */
+    val ditherUseCustomColor: Boolean = false,
+    /** Continuous custom hue (0..360 deg) for Dither monotone mode. */
+    val ditherCustomHue: Float = 285f,
+    /** Invert tone polarity (Negative) for Stipple Dither. */
+    val ditherInvert: Boolean = false,
     /** Dot pitch multiplier (0.6 = ultra-fine, 1.0 = fine default, 2.5 = chunky). */
     val ditherDotScale: Float = 1.0f,
     /** Black-point crush & highlight stipple contrast (0.0..1.0, default high 0.78). */
@@ -239,17 +271,65 @@ data class EffectCustomization(
     val asciiGlyphMode: AsciiGlyphMode = AsciiGlyphMode.SYMBOLS,
     /** ASCII color mode: true-to-life boosted color or monochrome ink preset. */
     val asciiColorMode: AsciiColorMode = AsciiColorMode.COLOR,
+    /** True when using [asciiCustomHue] in ASCII monotone mode. */
+    val asciiUseCustomColor: Boolean = false,
+    /** Continuous custom hue (0..360 deg) for ASCII monotone mode. */
+    val asciiCustomHue: Float = 285f,
+    /** Invert tone/polarity (Negative) for ASCII Art. */
+    val asciiInvert: Boolean = false,
     /** Rutt-Etra colour rendering mode: single phosphor vs. full-scene chroma phosphor. */
     val ruttEtraColorMode: RuttEtraColorMode = RuttEtraColorMode.MONOTONE,
     /** Active Rutt-Etra monotone phosphor preset (or CUSTOM using [ruttEtraCustomHue]). */
     val ruttEtraPhosphor: RuttEtraPhosphor = RuttEtraPhosphor.AMBER,
     /** Continuous custom hue (0..360 deg) used when [ruttEtraPhosphor] == CUSTOM. */
     val ruttEtraCustomHue: Float = 285f,
+    /** Invert deflection luminance polarity (Negative) for Rutt-Etra. */
+    val ruttEtraInvert: Boolean = false,
     /** Vertical Z-deflection intensity (0.0..1.0, default 0.55 -> ~0.154 NDC). */
     val ruttEtraRelief: Float = 0.55f,
     /** Horizontal phosphor scanline instance count (64..160, default 112). */
     val ruttEtraLineCount: Int = 112,
+    /** CRT PVM signal mode: PVM broadcast monitor or VHS analog tape. */
+    val crtPvmMode: CrtPvmMode = CrtPvmMode.PVM,
+    /** CRT PVM overall intensity (warp, scanlines, grille, chroma bleed, bloom) 0..1. */
+    val crtPvmIntensity: Float = 0.60f,
+    /** RGB Echo chromatic decay preset: CMY, PRISM, or GHOST. */
+    val rgbEchoMode: RgbEchoMode = RgbEchoMode.CMY,
+    /** RGB Echo trail persistence intensity 0..1. */
+    val rgbEchoIntensity: Float = 0.65f,
+    /** Silkscreen curated 4-colour ink palette: LUMILITH, BAUHAUS, or WOODBLOCK. */
+    val silkscreenMode: SilkscreenMode = SilkscreenMode.LUMILITH,
+    /** Silkscreen registration offset & paper tooth texture intensity 0..1. */
+    val silkscreenIntensity: Float = 0.50f,
 ) {
+    fun resolvedDitherRgb(): Triple<Float, Float, Float> =
+        if (ditherUseCustomColor) {
+            RuttEtraPhosphor.hsvToRgb(ditherCustomHue)
+        } else {
+            Triple(ditherColor.r, ditherColor.g, ditherColor.b)
+        }
+
+    fun resolvedDitherHex(): Long =
+        if (ditherUseCustomColor) {
+            RuttEtraPhosphor.hsvToHex(ditherCustomHue)
+        } else {
+            ditherColor.hex
+        }
+
+    fun resolvedAsciiRgb(): Triple<Float, Float, Float> =
+        if (asciiUseCustomColor) {
+            RuttEtraPhosphor.hsvToRgb(asciiCustomHue)
+        } else {
+            Triple(asciiColorMode.r, asciiColorMode.g, asciiColorMode.b)
+        }
+
+    fun resolvedAsciiHex(): Long =
+        if (asciiUseCustomColor) {
+            RuttEtraPhosphor.hsvToHex(asciiCustomHue)
+        } else {
+            asciiColorMode.hex
+        }
+
     fun resolvedRuttEtraRgb(): Triple<Float, Float, Float> =
         if (ruttEtraPhosphor == RuttEtraPhosphor.CUSTOM) {
             RuttEtraPhosphor.hsvToRgb(ruttEtraCustomHue)

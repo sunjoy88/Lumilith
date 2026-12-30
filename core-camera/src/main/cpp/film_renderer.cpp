@@ -61,6 +61,7 @@ uniform sampler2D uLinearTex;
 uniform float uLinearScale;
 uniform float uFilmScale;
 uniform vec2 uTexelSize;
+uniform int uInvert;
 out vec4 fragColor;
 
 vec3 ruttLinToSrgb(vec3 c) {
@@ -80,6 +81,9 @@ void main() {
     vec3 cU = texture(uLinearTex, clamp(vUv + dy, vec2(0.0), vec2(1.0))).rgb;
     vec3 smoothLin = (c0 * 2.0 + cL + cR + cD + cU) * (1.0 / 6.0);
     vec3 srgb = ruttLinToSrgb(smoothLin * (uLinearScale * uFilmScale));
+    if (uInvert == 1) {
+        srgb = vec3(1.0) - srgb;
+    }
     float luma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
     float clampedLuma = smoothstep(0.05, 0.96, luma);
     fragColor = vec4(srgb, clampedLuma);
@@ -640,12 +644,18 @@ uniform int uZebras;
 uniform float uZebraHi;
 uniform int uPeaking;
 uniform float uPeakGain;
-uniform int uEffectMode; // 0=off, 1=stipple dither, 2=ASCII art, 4=Rutt-Etra
+uniform int uEffectMode; // 0=off, 1=stipple dither, 2=ASCII art, 4=Rutt-Etra, 5=CRT PVM, 6=RGB Echo, 7=Silkscreen
 uniform float uEffectScale;
 uniform float uEffectContrast;
 uniform vec3 uEffectTint;
 uniform int uEffectVariant;   // ASCII: 0=symbols, 1=binary (0/1)
-uniform int uEffectColorMode; // ASCII: 0=true color, 1=monochrome tint
+uniform int uEffectColorMode; // Unified: 0=monotone tint, 1=full scene color
+uniform int uEffectInvert;    // Unified: 0=normal, 1=negative/inverted
+uniform int uEffectSubMode;   // CRT: 0=PVM,1=VHS; Echo: 0=CMY,1=PRISM,2=GHOST; Screen: 0=LUMILITH,1=BAUHAUS,2=WOODBLOCK
+uniform float uEffectIntensity; // Normalized 0..1 intensity / trail / offset
+uniform float uTime;          // Wrapped elapsed seconds (0..3600)
+uniform sampler2D uEchoPrevTex;
+uniform int uEchoHasHistory;
 uniform float uDofBlur;       // Simulated shallow-DOF blur (0=off, 0..1)
 uniform vec2 uFocusUv;        // Normalized focus anchor UV
 
@@ -746,6 +756,37 @@ float organicGrainSample(vec2 px, float gSize, float seed) {
     float n2 = smoothClumpNoise(gPos * 2.13 + vec2(19.3, 7.1)) - 0.5;
     // Normalized triangular-like zero-mean distribution around [-0.5..+0.5]
     return n1 * 0.65 + n2 * 0.35;
+}
+
+// Shared post-exposure + Cineon log + 3D LUT sampler for multi-tap post-LUT effects (CRT PVM).
+vec3 evalPostLutColor(vec3 linRgb, vec2 screenUv) {
+    if (uFilmEnabled == 1) {
+        vec3 r = max(linRgb, vec3(0.0));
+        if (uMono == 1 && dot(uMonoMix, vec3(1.0)) > 0.001) {
+            r = vec3(dot(r, uMonoMix));
+        }
+        vec2 d = screenUv * 2.0 - 1.0;
+        float vig = max(0.0, 1.0 - uVignette * dot(d, d));
+        vec3 c = r * uFilmScale * vig;
+        vec3 cineon = vec3(
+            clamp((685.0 + 300.0 * log10f(c.r * 0.9892 + 0.0108)) / 1023.0, 0.0, 1.0),
+            clamp((685.0 + 300.0 * log10f(c.g * 0.9892 + 0.0108)) / 1023.0, 0.0, 1.0),
+            clamp((685.0 + 300.0 * log10f(c.b * 0.9892 + 0.0108)) / 1023.0, 0.0, 1.0)
+        );
+        vec3 baseDisplay = pow(clamp(c / (c + 0.35), 0.0, 1.0), vec3(1.0 / 2.2));
+        if (uLutEnabled == 1) {
+            vec3 coord = cineon * ((uLutSize - 1.0) / uLutSize) + (0.5 / uLutSize);
+            vec3 lutOut = texture(uLut, coord).rgb;
+            return (uLutStrength >= 0.999) ? lutOut : mix(baseDisplay, lutOut, uLutStrength);
+        }
+        return baseDisplay;
+    }
+    vec3 enc = applyProLog(linRgb);
+    if (uLutEnabled == 1) {
+        vec3 coord = clamp(enc, 0.0, 1.0) * ((uLutSize - 1.0) / uLutSize) + (0.5 / uLutSize);
+        return texture(uLut, coord).rgb;
+    }
+    return enc;
 }
 
 // Fast 9-tap hardware-bilinear Catmull-Rom bicubic sampler for crisp digital zoom
@@ -895,7 +936,10 @@ void main() {
     }
 
     // Subtle zoom-adaptive micro-contrast recovery keeps 2x (46mm) crops crisp without haloing.
-    float effSharpen = uSharpen + clamp((uDigitalZoom - 1.05) * 0.22, 0.0, 0.28);
+    // Bypass sharpening for CRT PVM (prevents scanline/phosphor aliasing) and Silkscreen (keeps flat ink planes clean).
+    float effSharpen = (uEffectMode == 5 || uEffectMode == 7)
+        ? 0.0
+        : (uSharpen + clamp((uDigitalZoom - 1.05) * 0.22, 0.0, 0.28));
     if (effSharpen > 0.001) {
         vec3 n = texture(uLinearTex, clamp(vUv + vec2(0.0, -uLinearTexel.y), vec2(0.0), vec2(1.0))).rgb * uLinearScale;
         vec3 s = texture(uLinearTex, clamp(vUv + vec2(0.0,  uLinearTexel.y), vec2(0.0), vec2(1.0))).rgb * uLinearScale;
@@ -946,7 +990,8 @@ void main() {
 
         // Correlated midtone-weighted grain evaluated in output-frame pixels so grain
         // stays fine and natural instead of magnifying into blocks at 46mm / digital zoom.
-        if (uGrain > 0.0001) {
+        // Bypass artificial film grain when Silkscreen (mode 7) is active.
+        if (uGrain > 0.0001 && uEffectMode != 7) {
             float Y = clamp(dot(outc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
             float bell = 4.0 * Y * (1.0 - Y);
             float weight = uGrain * (0.25 + 1.45 * bell) * 2.2;
@@ -1007,12 +1052,25 @@ void main() {
         float ign = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
         float threshold = mix(bayer, ign, 0.58);
 
-        // Pure binary monochrome stipple: deep obsidian #000000 bed + crisp selected ink dots
+        if (uEffectInvert == 1) {
+            finalLum = 1.0 - finalLum;
+        }
         float dotOn = (finalLum <= 0.004) ? 0.0 : step(threshold, finalLum);
-        outc = mix(vec3(0.0), uEffectTint, dotOn);
+        if (uEffectColorMode == 1) {
+            vec3 toneRgb = pow(clamp(base / (base + vec3(0.36)), 0.0, 1.0), vec3(1.0 / 2.2));
+            if (uEffectInvert == 1) {
+                toneRgb = vec3(1.0) - toneRgb;
+            }
+            float tLum = dot(toneRgb, vec3(0.2126, 0.7152, 0.0722));
+            vec3 chroma = clamp(mix(vec3(tLum), toneRgb, 1.38), 0.0, 1.0);
+            chroma = mix(chroma, vec3(1.0), smoothstep(0.75, 1.0, finalLum) * 0.28);
+            outc = mix(vec3(0.0), chroma, dotOn);
+        } else {
+            outc = mix(vec3(0.0), uEffectTint, dotOn);
+        }
     } else if (uEffectMode == 2) {
         // 2) ASCII Art: Symbols (. : / \ = + * % # @) or Binary (0 / 1)
-        // True-to-life hue-preserving saturation + vibrance boost OR monochrome ink presets.
+        // Unified color mode: 0 = monotone tint, 1 = boosted scene color, plus Negative invert.
         vec2 cellPx = vec2(max(floor(min(uOutRes.x, uOutRes.y) / (96.0 / clamp(uEffectScale, 0.6, 1.7))), 6.0));
         cellPx.y = floor(cellPx.x * 1.32);
         vec2 cellIdx = floor(gl_FragCoord.xy / cellPx);
@@ -1022,6 +1080,9 @@ void main() {
 
         vec3 rawCell = texture(uLinearTex, sampleUv).rgb * uLinearScale * effGain;
         vec3 tone = pow(clamp(rawCell / (rawCell + vec3(0.36)), 0.0, 1.0), vec3(1.0 / 2.2));
+        if (uEffectInvert == 1) {
+            tone = vec3(1.0) - tone;
+        }
         float lum = clamp(dot(tone, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
 
         // True-to-reality hue-preserving vibrance + saturation bump (no synthetic rainbow floor)
@@ -1081,8 +1142,8 @@ void main() {
             ink = float((rowMask >> (4 - gx)) & 1);
         }
 
-        if (uEffectColorMode == 1) {
-            // Monochrome preset ink over pure obsidian black
+        if (uEffectColorMode == 0) {
+            // Monochrome preset / custom hue ink over pure obsidian black
             vec3 monoFg = uEffectTint * mix(0.28, 1.05, lum);
             outc = clamp(mix(vec3(0.0), monoFg, ink), 0.0, 1.0);
         } else {
@@ -1090,6 +1151,172 @@ void main() {
             vec3 bgBed = vec3(0.02, 0.022, 0.026) + trueCol * 0.04 * lum;
             outc = clamp(mix(bgBed, trueCol, ink), 0.0, 1.0);
         }
+    } else if (uEffectMode == 5) {
+        // 5) CRT PVM — Sony Trinitron broadcast monitor & VHS signal (0 extra FBOs, post-LUT)
+        float intensity = clamp(uEffectIntensity, 0.0, 1.0);
+        float minDim = max(min(uOutRes.x, uOutRes.y), 1.0);
+        vec2 aspect = uOutRes / minDim;
+
+        // Gentle quadratic barrel warp on centered UVs
+        vec2 centered = vScreenUv * 2.0 - 1.0;
+        float kWarp = mix(0.02, 0.14, intensity);
+        vec2 warpedScr = centered * (1.0 + kWarp * dot(centered, centered)) * 0.5 + 0.5;
+
+        // VHS mode adds subtle row tracking jitter driven by wrapped uTime
+        float jitterX = 0.0;
+        if (uEffectSubMode == 1) {
+            float band = floor(warpedScr.y * 120.0);
+            float nTrack = hash21(vec2(band, floor(uTime * 18.0)));
+            float roll = smoothstep(0.94, 1.0, sin(warpedScr.y * 7.0 - uTime * 2.4));
+            jitterX = ((nTrack - 0.5) * 0.0045 + roll * 0.0085 * sin(uTime * 29.0)) * intensity;
+            warpedScr.x += jitterX;
+        }
+
+        // Convert screen-space warp delta into sensor UV via exact Jacobian
+        vec2 dScrPx = (warpedScr - vScreenUv) * uOutRes;
+        vec2 warpedUv = clamp(vUv + uvDx * dScrPx.x + uvDy * dScrPx.y, vec2(0.0), vec2(1.0));
+
+        // Fast 3-tap horizontal chroma bleed (R right, G center, B left) through active film LUT
+        float bleedPx = mix(0.6, 3.2, intensity) * (minDim / 720.0) * (uEffectSubMode == 1 ? 1.85 : 1.0);
+        vec2 bleedUv = uvDx * bleedPx;
+        vec2 uvR = clamp(warpedUv + bleedUv, vec2(0.0), vec2(1.0));
+        vec2 uvG = warpedUv;
+        vec2 uvB = clamp(warpedUv - bleedUv, vec2(0.0), vec2(1.0));
+
+        vec3 linG = texture(uLinearTex, uvG).rgb * uLinearScale;
+        vec3 colG = evalPostLutColor(linG, warpedScr);
+        float cR = evalPostLutColor(texture(uLinearTex, uvR).rgb * uLinearScale, warpedScr).r;
+        float cB = evalPostLutColor(texture(uLinearTex, uvB).rgb * uLinearScale, warpedScr).b;
+        vec3 crt = vec3(cR, colG.g, cB);
+
+        // VHS analog tape smear + faint static luminance snow
+        if (uEffectSubMode == 1) {
+            vec2 smearUv = clamp(warpedUv - uvDx * (bleedPx * 2.4), vec2(0.0), vec2(1.0));
+            vec3 smear = evalPostLutColor(texture(uLinearTex, smearUv).rgb * uLinearScale, warpedScr);
+            float smearL = dot(smear, vec3(0.2126, 0.7152, 0.0722));
+            vec3 smearChroma = smear - vec3(smearL);
+            crt = mix(crt, crt + smearChroma * 0.45, 0.55 * intensity);
+            float snow = (hash21(floor(warpedScr * uOutRes * 0.5) + vec2(uTime * 47.0, uTime * 19.0)) - 0.5);
+            crt = clamp(crt + vec3(snow * 0.055 * intensity), 0.0, 1.0);
+        }
+
+        float luma = dot(crt, vec3(0.2126, 0.7152, 0.0722));
+
+        // Resolution-safe horizontal scanlines with fwidth()-aware anti-aliasing and highlight beam bloom
+        float scanCount = clamp(minDim * 0.34, 210.0, 460.0);
+        float scanPhase = warpedScr.y * scanCount * 3.14159265;
+        float scanWave = 0.5 + 0.5 * cos(scanPhase * 2.0);
+        float scanFw = fwidth(warpedScr.y * scanCount);
+        float scanFade = 1.0 - smoothstep(0.28, 0.65, scanFw);
+        float beamBloom = mix(0.32, 0.92, clamp(luma, 0.0, 1.0));
+        float scanDepth = mix(0.14, 0.44, intensity) * scanFade;
+        float scanMask = mix(1.0 - scanDepth, 1.0, pow(max(scanWave, 1e-4), 1.35) * 0.65 + beamBloom * 0.35);
+
+        // Resolution-safe RGB aperture-grille phosphor triads (logical ~3-4 px blocks prevent OLED moire)
+        float triadBlock = clamp(floor(minDim / 360.0 + 0.5), 1.0, 3.0);
+        float triadPhase = fract((warpedScr.x * uOutRes.x) / (triadBlock * 3.0));
+        float triFw = fwidth((warpedScr.x * uOutRes.x) / (triadBlock * 3.0));
+        float triFade = 1.0 - smoothstep(0.18, 0.48, triFw);
+        vec3 grille = vec3(
+            smoothstep(0.0, 0.12, triadPhase) * (1.0 - smoothstep(0.28, 0.40, triadPhase)),
+            smoothstep(0.30, 0.42, triadPhase) * (1.0 - smoothstep(0.62, 0.74, triadPhase)),
+            smoothstep(0.64, 0.76, triadPhase) * (1.0 - smoothstep(0.92, 1.00, triadPhase))
+        );
+        vec3 triadMask = mix(vec3(1.0), mix(vec3(0.62), vec3(1.22), grille), mix(0.12, 0.42, intensity) * triFade);
+
+        // Subtle highlight bloom + gain compensation for scanline/grille energy loss
+        float bloom = pow(max(clamp(luma, 0.0, 1.0), 1e-4), 3.0) * mix(0.08, 0.28, intensity);
+        crt = crt * scanMask * triadMask * mix(1.04, 1.24, intensity) + vec3(bloom) * mix(vec3(1.0), crt, 0.5);
+
+        // Soft curved dark glass bezel & tube corner vignette
+        vec2 boxP = abs(warpedScr * 2.0 - 1.0);
+        vec2 corner = max(boxP - vec2(0.955, 0.955), vec2(0.0));
+        float bezelDist = length(corner) - 0.045;
+        float bezelFw = max(fwidth(bezelDist), 0.004);
+        float inside = 1.0 - smoothstep(-bezelFw, bezelFw * 1.5, bezelDist);
+        float tubeVig = smoothstep(1.65, 0.52, dot(centered * (aspect / max(aspect.x, aspect.y) * 1.08), centered));
+        float edgeMask = inside * mix(0.72, 1.0, tubeVig);
+        vec3 glassBed = vec3(0.012, 0.014, 0.018);
+        outc = clamp(mix(glassBed, crt, edgeMask), 0.0, 1.0);
+    } else if (uEffectMode == 6) {
+        // 6) RGB Echo — live chromatic time-echo motion trails (read-only composite from canonical 1080p ping-pong FBO)
+        // Preview, encoder, and full-res still JPEGs all combine crisp current post-LUT pixels with valid history.
+        if (uEchoHasHistory == 1) {
+            vec3 prevEcho = texture(uEchoPrevTex, vUv).rgb;
+            vec3 baseDecay = (uEffectSubMode == 1) ? vec3(0.42, 0.18, 0.84)
+                           : (uEffectSubMode == 2) ? vec3(0.55, 0.28, 0.12)
+                                                   : vec3(0.82, 0.44, 0.18);
+            vec3 decay = baseDecay * mix(0.28, 0.96, clamp(uEffectIntensity, 0.0, 1.0));
+            vec3 trail = prevEcho * decay;
+            outc = clamp(max(outc, trail), 0.0, 1.0);
+        }
+    } else if (uEffectMode == 7) {
+        // 7) Silkscreen — 4-colour hand-pulled poster print on archival paper (0 extra FBOs, standalone: no LUT/grain/sharpen)
+        float intensity = clamp(uEffectIntensity, 0.0, 1.0);
+        float minDim = max(min(uOutRes.x, uOutRes.y), 1.0);
+
+        // Curated 4-colour palettes: [key dark, mid-dark, mid-light, paper highlight]
+        vec3 c0, c1, c2, c3;
+        if (uEffectSubMode == 1) {
+            // BAUHAUS
+            c0 = vec3(0.078, 0.078, 0.078); // #141414
+            c1 = vec3(0.122, 0.306, 0.549); // #1F4E8C
+            c2 = vec3(0.878, 0.263, 0.157); // #E04328
+            c3 = vec3(0.953, 0.929, 0.878); // #F3EDE0
+        } else if (uEffectSubMode == 2) {
+            // WOODBLOCK
+            c0 = vec3(0.090, 0.098, 0.110); // #17191C
+            c1 = vec3(0.149, 0.275, 0.325); // #264653
+            c2 = vec3(0.831, 0.604, 0.290); // #D49A4A
+            c3 = vec3(0.937, 0.914, 0.863); // #EFE9DC
+        } else {
+            // LUMILITH
+            c0 = vec3(0.067, 0.067, 0.067); // #111111
+            c1 = vec3(0.851, 0.212, 0.149); // #D93626
+            c2 = vec3(0.784, 0.608, 0.235); // #C89B3C
+            c3 = vec3(0.949, 0.925, 0.882); // #F2ECE1
+        }
+
+        // Aspect-normalized subtle ink plate misregistration offset scaled by intensity
+        float regPx = mix(0.0, 5.2, intensity) * (minDim / 720.0);
+        vec2 off1 = (uvDx * 0.85 + uvDy * 0.55) * regPx;
+        vec2 off2 = (-uvDx * 0.60 + uvDy * 0.80) * regPx;
+        vec2 offKey = (uvDx * 0.35 - uvDy * 0.45) * (regPx * 0.75);
+
+        vec3 sMid = texture(uLinearTex, clamp(vUv + off1, vec2(0.0), vec2(1.0))).rgb * uLinearScale * effGain;
+        vec3 sLt  = texture(uLinearTex, clamp(vUv + off2, vec2(0.0), vec2(1.0))).rgb * uLinearScale * effGain;
+        vec3 sKey = texture(uLinearTex, clamp(vUv + offKey, vec2(0.0), vec2(1.0))).rgb * uLinearScale * effGain;
+
+        float rawMid = max(dot(sMid, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+        float rawLt  = max(dot(sLt,  vec3(0.2126, 0.7152, 0.0722)), 0.0);
+        float rawKey = max(dot(sKey, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+        float lMid = pow(max(clamp(rawMid / (rawMid + 0.32), 0.0, 1.0), 1e-4), 1.0 / 2.2);
+        float lLt  = pow(max(clamp(rawLt  / (rawLt  + 0.32), 0.0, 1.0), 1e-4), 1.0 / 2.2);
+        float lKey = pow(max(clamp(rawKey / (rawKey + 0.32), 0.0, 1.0), 1e-4), 1.0 / 2.2);
+
+        // Aspect-normalized fine archival paper tooth & dry screen-mesh wobble
+        vec2 pCoord = vScreenUv * (uOutRes / minDim) * 190.0;
+        float tooth = (smoothClumpNoise(pCoord) - 0.5) * 0.08 + (hash21(floor(pCoord * 2.1)) - 0.5) * 0.04;
+        float toothAmt = mix(0.25, 1.0, intensity);
+
+        // fwidth()-aware anti-aliased layer thresholds keep dry-ink boundaries razor-clean on pans
+        float wKey = max(fwidth(lKey) * 1.15, 0.014);
+        float wMid = max(fwidth(lMid) * 1.15, 0.014);
+        float wLt  = max(fwidth(lLt)  * 1.15, 0.014);
+
+        vec3 paper = c3;
+        vec3 col = paper;
+        float plateLt  = 1.0 - smoothstep(0.70 - wLt,  0.70 + wLt,  lLt  + tooth * 0.45 * toothAmt);
+        float plateMid = 1.0 - smoothstep(0.46 - wMid, 0.46 + wMid, lMid + tooth * 0.45 * toothAmt);
+        float plateKey = 1.0 - smoothstep(0.24 - wKey, 0.24 + wKey, lKey + tooth * 0.45 * toothAmt);
+
+        col = mix(col, c2, plateLt);
+        col = mix(col, c1, plateMid);
+        col = mix(col, c0, plateKey);
+
+        // Subtle dry-ink paper tooth modulation across ink flats
+        col *= (1.0 + tooth * 0.38 * toothAmt);
+        outc = clamp(col, 0.0, 1.0);
     }
 
     if (uScopes == 1) {
@@ -1130,6 +1357,79 @@ out vec4 fragColor;
 uniform sampler2D uSrcTex;
 void main() {
     fragColor = vec4(texture(uSrcTex, vUv).rgb, 1.0);
+}
+)";
+
+// Canonical sensor-space RGB Echo ping-pong update shader (capped 1080p max GL_RGBA8).
+// Applies the user's selected film stock LUT underneath, then decays R/G/B history at distinct rates.
+const char* kEchoUpdateFs = R"(#version 300 es
+precision highp float;
+precision mediump sampler3D;
+
+in vec2 vUv;
+in vec2 vScreenUv;
+out vec4 fragColor;
+
+uniform sampler2D uLinearTex;
+uniform sampler3D uLut;
+uniform sampler2D uPrevEchoTex;
+
+uniform float uLinearScale;
+uniform int uFilmEnabled;
+uniform float uFilmScale;
+uniform float uVignette;
+uniform int uMono;
+uniform vec3 uMonoMix;
+uniform int uLutEnabled;
+uniform float uLutSize;
+uniform float uLutStrength;
+uniform int uEffectSubMode;
+uniform float uEffectIntensity;
+uniform int uHasHistory;
+
+float log10f(float x) {
+    return log(max(x, 1e-6)) * 0.4342944819;
+}
+
+void main() {
+    vec3 r = max(texture(uLinearTex, vUv).rgb * uLinearScale, vec3(0.0));
+    vec3 curr;
+    if (uFilmEnabled == 1) {
+        if (uMono == 1 && dot(uMonoMix, vec3(1.0)) > 0.001) {
+            r = vec3(dot(r, uMonoMix));
+        }
+        vec2 d = vScreenUv * 2.0 - 1.0;
+        float vig = max(0.0, 1.0 - uVignette * dot(d, d));
+        vec3 c = r * uFilmScale * vig;
+        vec3 cineon = vec3(
+            clamp((685.0 + 300.0 * log10f(c.r * 0.9892 + 0.0108)) / 1023.0, 0.0, 1.0),
+            clamp((685.0 + 300.0 * log10f(c.g * 0.9892 + 0.0108)) / 1023.0, 0.0, 1.0),
+            clamp((685.0 + 300.0 * log10f(c.b * 0.9892 + 0.0108)) / 1023.0, 0.0, 1.0)
+        );
+        vec3 baseDisplay = pow(clamp(c / (c + 0.35), 0.0, 1.0), vec3(1.0 / 2.2));
+        if (uLutEnabled == 1) {
+            vec3 coord = cineon * ((uLutSize - 1.0) / uLutSize) + (0.5 / uLutSize);
+            vec3 lutOut = texture(uLut, coord).rgb;
+            curr = (uLutStrength >= 0.999) ? lutOut : mix(baseDisplay, lutOut, uLutStrength);
+        } else {
+            curr = baseDisplay;
+        }
+    } else {
+        curr = pow(clamp(r / (r + 0.35), 0.0, 1.0), vec3(1.0 / 2.2));
+    }
+
+    if (uHasHistory == 0) {
+        fragColor = vec4(clamp(curr, 0.0, 1.0), 1.0);
+        return;
+    }
+
+    vec3 baseDecay = (uEffectSubMode == 1) ? vec3(0.42, 0.18, 0.84)
+                   : (uEffectSubMode == 2) ? vec3(0.55, 0.28, 0.12)
+                                           : vec3(0.82, 0.44, 0.18);
+    vec3 decay = baseDecay * mix(0.28, 0.96, clamp(uEffectIntensity, 0.0, 1.0));
+    vec3 prev = texture(uPrevEchoTex, vUv).rgb;
+    vec3 outEcho = clamp(max(curr, prev * decay), 0.0, 1.0);
+    fragColor = vec4(outEcho, 1.0);
 }
 )";
 
@@ -1623,6 +1923,12 @@ void FilmRenderer::cacheUniforms() {
     uComp_.effectTint = loc(compositeProg_, "uEffectTint");
     uComp_.effectVariant = loc(compositeProg_, "uEffectVariant");
     uComp_.effectColorMode = loc(compositeProg_, "uEffectColorMode");
+    uComp_.effectInvert = loc(compositeProg_, "uEffectInvert");
+    uComp_.effectSubMode = loc(compositeProg_, "uEffectSubMode");
+    uComp_.effectIntensity = loc(compositeProg_, "uEffectIntensity");
+    uComp_.timeSec = loc(compositeProg_, "uTime");
+    uComp_.echoPrevTex = loc(compositeProg_, "uEchoPrevTex");
+    uComp_.echoHasHistory = loc(compositeProg_, "uEchoHasHistory");
     uComp_.dofBlur = loc(compositeProg_, "uDofBlur");
     uComp_.focusUv = loc(compositeProg_, "uFocusUv");
 }
@@ -1647,6 +1953,7 @@ void FilmRenderer::releaseFbos() {
     delFbo(burstAccFboB_, burstAccTexB_);
     delFbo(ruttPreFbo_, ruttPreTex_);
     ruttPreValid_ = false;
+    releaseEchoResources();
     stillW_ = stillH_ = 0;
     tempValid_ = false;
     tempOnA_ = true;
@@ -1678,6 +1985,7 @@ void FilmRenderer::destroy() {
     delProg(chromaFilterProg_);
     delProg(ruttPreProg_);
     delProg(ruttRibbonProg_);
+    delProg(echoProg_);
     if (vao_) { glDeleteVertexArrays(1, &vao_); vao_ = 0; }
     if (meshVao_) { glDeleteVertexArrays(1, &meshVao_); meshVao_ = 0; }
     if (meshVbo_) { glDeleteBuffers(1, &meshVbo_); meshVbo_ = 0; }
@@ -2153,7 +2461,11 @@ void FilmRenderer::runFilmAnalysisPasses(const LookParams& look, bool syncKeyRea
                     smoothedKeyEv_ = rawKeyEv;
                     hasKeyHistory_ = true;
                 } else {
-                    smoothedKeyEv_ += (rawKeyEv - smoothedKeyEv_) * 0.28f;
+                    float evDelta = rawKeyEv - smoothedKeyEv_;
+                    // Deadband avoids micro-pumping flicker on top of Camera2 hardware AE.
+                    if (std::fabs(evDelta) > 0.06f) {
+                        smoothedKeyEv_ += evDelta * 0.12f;
+                    }
                 }
                 filmScale_ = std::pow(2.0f, smoothedKeyEv_ + look.filmEvOffset);
             };
@@ -2277,6 +2589,7 @@ bool FilmRenderer::ensureRuttEtraResources() {
         uRuttPre_.linearScale = loc(ruttPreProg_, "uLinearScale");
         uRuttPre_.filmScale = loc(ruttPreProg_, "uFilmScale");
         uRuttPre_.texelSize = loc(ruttPreProg_, "uTexelSize");
+        uRuttPre_.invert = loc(ruttPreProg_, "uInvert");
     }
     if (!ruttRibbonProg_) {
         ruttRibbonProg_ = compileProgram(kRuttRibbonVs, kRuttRibbonFs);
@@ -2349,6 +2662,7 @@ void FilmRenderer::runRuttEtraPrefilter(const LookParams& look) {
     glUniform1f(uRuttPre_.linearScale, linearScale_);
     glUniform1f(uRuttPre_.filmScale, filmScale_);
     glUniform2f(uRuttPre_.texelSize, 1.0f / float(kRuttPreW), 1.0f / float(kRuttPreH));
+    glUniform1i(uRuttPre_.invert, look.effectInvert ? 1 : 0);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     ruttPreValid_ = true;
 }
@@ -2418,6 +2732,155 @@ static inline void applyDigitalZoomRange(float digitalZoom,
     yMax = cy + hy;
 }
 
+float FilmRenderer::currentWrappedTimeSec() {
+    const auto now = std::chrono::steady_clock::now();
+    if (!startTimeInit_) {
+        startTime_ = now;
+        startTimeInit_ = true;
+    }
+    const double elapsed = std::chrono::duration<double>(now - startTime_).count();
+    return static_cast<float>(std::fmod(elapsed, 3600.0));
+}
+
+void FilmRenderer::releaseEchoResources() {
+    for (int i = 0; i < 2; ++i) {
+        if (echoFbo_[i]) { glDeleteFramebuffers(1, &echoFbo_[i]); echoFbo_[i] = 0; }
+        if (echoTex_[i]) { glDeleteTextures(1, &echoTex_[i]); echoTex_[i] = 0; }
+    }
+    echoWidth_ = 0;
+    echoHeight_ = 0;
+    echoWriteIdx_ = 0;
+    echoReadIdx_ = 0;
+    echoHistoryValid_ = false;
+    lastEchoFrameCounter_ = 0xFFFFFFFFu;
+}
+
+bool FilmRenderer::ensureEchoResources(int targetW, int targetH) {
+    auto loc = [](GLuint p, const char* name) { return glGetUniformLocation(p, name); };
+    if (!echoProg_) {
+        echoProg_ = compileProgram(kQuadVs, kEchoUpdateFs);
+        if (!echoProg_) return false;
+        uEcho_.flipY = loc(echoProg_, "uFlipY");
+        uEcho_.rotDeg = loc(echoProg_, "uRotDeg");
+        uEcho_.texRange = loc(echoProg_, "uTexRange");
+        uEcho_.stabParams = loc(echoProg_, "uStabParams");
+        uEcho_.linearTex = loc(echoProg_, "uLinearTex");
+        uEcho_.lut = loc(echoProg_, "uLut");
+        uEcho_.prevEchoTex = loc(echoProg_, "uPrevEchoTex");
+        uEcho_.linearScale = loc(echoProg_, "uLinearScale");
+        uEcho_.filmEnabled = loc(echoProg_, "uFilmEnabled");
+        uEcho_.filmScale = loc(echoProg_, "uFilmScale");
+        uEcho_.vignette = loc(echoProg_, "uVignette");
+        uEcho_.mono = loc(echoProg_, "uMono");
+        uEcho_.monoMix = loc(echoProg_, "uMonoMix");
+        uEcho_.lutEnabled = loc(echoProg_, "uLutEnabled");
+        uEcho_.lutSize = loc(echoProg_, "uLutSize");
+        uEcho_.lutStrength = loc(echoProg_, "uLutStrength");
+        uEcho_.effectSubMode = loc(echoProg_, "uEffectSubMode");
+        uEcho_.effectIntensity = loc(echoProg_, "uEffectIntensity");
+        uEcho_.hasHistory = loc(echoProg_, "uHasHistory");
+    }
+
+    // Cap RGB Echo ping-pong FBO pair to 1080p max (aspect-preserving, GL_RGBA8).
+    int w = std::max(targetW, 2);
+    int h = std::max(targetH, 2);
+    const int longEdge = std::max(w, h);
+    const int shortEdge = std::min(w, h);
+    float scale = 1.0f;
+    if (longEdge > 1920) scale = std::min(scale, 1920.0f / float(longEdge));
+    if (shortEdge > 1080) scale = std::min(scale, 1080.0f / float(shortEdge));
+    const int capW = std::max(2, int(std::lround(w * scale)) & ~1);
+    const int capH = std::max(2, int(std::lround(h * scale)) & ~1);
+
+    if (echoFbo_[0] && echoFbo_[1] && echoWidth_ == capW && echoHeight_ == capH) {
+        return true;
+    }
+
+    releaseEchoResources();
+    for (int i = 0; i < 2; ++i) {
+        bool dummyFloat = false;
+        if (!createFbo(capW, capH, false, echoFbo_[i], echoTex_[i], dummyFloat)) {
+            releaseEchoResources();
+            return false;
+        }
+        glBindTexture(GL_TEXTURE_2D, echoTex_[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    echoWidth_ = capW;
+    echoHeight_ = capH;
+    echoWriteIdx_ = 0;
+    echoReadIdx_ = 0;
+    echoHistoryValid_ = false;
+    return true;
+}
+
+void FilmRenderer::updateRgbEchoHistory(GLuint lutTex, int lutSize, const LookParams& look,
+                                        bool allowLut, float /*timeSec*/) {
+    if (!ensureEchoResources(linearW_, linearH_)) return;
+
+    // Save & restore FBO binding and viewport around the ping-pong pass.
+    GLint prevFbo = 0;
+    GLint prevVp[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    glGetIntegerv(GL_VIEWPORT, prevVp);
+
+    const GLuint srcLinear = activeLinearTex_ ? activeLinearTex_ : linearTex_;
+    const int writeIdx = echoWriteIdx_;
+    const int prevIdx = writeIdx ^ 1;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, echoFbo_[writeIdx]);
+    glViewport(0, 0, echoWidth_, echoHeight_);
+    glDisable(GL_BLEND);
+    glBindVertexArray(vao_);
+    glUseProgram(echoProg_);
+
+    glUniform1i(uEcho_.flipY, 0);
+    glUniform1i(uEcho_.rotDeg, 0);
+    glUniform4f(uEcho_.texRange, 0.f, 1.f, 0.f, 1.f);
+    glUniform4f(uEcho_.stabParams, 0.f, 0.f, 0.f, 1.f);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, srcLinear);
+    glUniform1i(uEcho_.linearTex, 0);
+
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_3D, lutTex);
+    glUniform1i(uEcho_.lut, 2);
+
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, echoHistoryValid_ ? echoTex_[prevIdx] : srcLinear);
+    glUniform1i(uEcho_.prevEchoTex, 4);
+
+    glUniform1f(uEcho_.linearScale, linearScale_);
+    glUniform1i(uEcho_.filmEnabled, look.filmEnabled ? 1 : 0);
+    glUniform1f(uEcho_.filmScale, filmScale_);
+    glUniform1f(uEcho_.vignette, look.filmVignette);
+    glUniform1i(uEcho_.mono, look.filmMono ? 1 : 0);
+    glUniform3fv(uEcho_.monoMix, 1, look.filmMonoMix);
+
+    int useLut = (allowLut && lutTex != 0 && lutSize > 1) ? 1 : 0;
+    glUniform1i(uEcho_.lutEnabled, useLut);
+    glUniform1f(uEcho_.lutSize, float(lutSize));
+    glUniform1f(uEcho_.lutStrength, look.filmLutStrength);
+    glUniform1i(uEcho_.effectSubMode, std::clamp(look.effectSubMode, 0, 2));
+    glUniform1f(uEcho_.effectIntensity, std::clamp(look.effectIntensity, 0.0f, 1.0f));
+    glUniform1i(uEcho_.hasHistory, echoHistoryValid_ ? 1 : 0);
+
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    echoReadIdx_ = writeIdx;
+    echoWriteIdx_ = prevIdx;
+    echoHistoryValid_ = true;
+    lastEchoFrameCounter_ = frameCounter_;
+
+    glBindVertexArray(0);
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
+    glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
+}
+
 void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
                                  const LookParams& look,
                                  bool flipY,
@@ -2427,8 +2890,32 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
                                  int outPixelW, int outPixelH,
                                  float frameSeed,
                                  int rotDeg,
-                                 bool allowStab) {
+                                 bool allowStab,
+                                 bool isStillCapture) {
     if (!ready_ || !preparedThisFrame_) return;
+
+    // Latch any pending thread-safe history reset requested from JNI/UI thread.
+    if (echoResetRequested_.exchange(false, std::memory_order_acq_rel) || look.temporalReset) {
+        echoHistoryValid_ = false;
+        lastEchoFrameCounter_ = 0xFFFFFFFFu;
+    }
+    if (lastEchoEffectMode_ != look.effectMode ||
+        (look.effectMode == 6 && lastEchoSubMode_ != look.effectSubMode)) {
+        echoHistoryValid_ = false;
+        lastEchoFrameCounter_ = 0xFFFFFFFFu;
+    }
+    lastEchoEffectMode_ = look.effectMode;
+    lastEchoSubMode_ = look.effectSubMode;
+
+    const float timeSec = currentWrappedTimeSec();
+
+    // RGB Echo single-tick guarantee: advance ping-pong FBO at most ONCE per unique camera frame.
+    // Still JPEG captures are strictly read-only and never allocate/resize/overwrite echoFbo_[2].
+    if (look.filmEnabled && look.effectMode == 6 && !isStillCapture) {
+        if (lastEchoFrameCounter_ != frameCounter_) {
+            updateRgbEchoHistory(lutTex, lutSize, look, allowLut, timeSec);
+        }
+    }
 
     applyDigitalZoomRange(look.digitalZoom, xMin, xMax, yMin, yMax);
     if (look.filmEnabled && look.effectMode == 4) {
@@ -2530,6 +3017,15 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
     glUniform3f(uComp_.effectTint, look.effectTint[0], look.effectTint[1], look.effectTint[2]);
     glUniform1i(uComp_.effectVariant, look.effectVariant);
     glUniform1i(uComp_.effectColorMode, look.effectColorMode);
+    glUniform1i(uComp_.effectInvert, look.effectInvert ? 1 : 0);
+    glUniform1i(uComp_.effectSubMode, std::clamp(look.effectSubMode, 0, 2));
+    glUniform1f(uComp_.effectIntensity, std::clamp(look.effectIntensity, 0.0f, 1.0f));
+    glUniform1f(uComp_.timeSec, timeSec);
+    const bool bindEcho = (look.effectMode == 6 && echoHistoryValid_ && echoTex_[echoReadIdx_] != 0);
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, bindEcho ? echoTex_[echoReadIdx_] : srcLinear);
+    glUniform1i(uComp_.echoPrevTex, 4);
+    glUniform1i(uComp_.echoHasHistory, bindEcho ? 1 : 0);
     glUniform1f(uComp_.dofBlur, (look.effectMode == 0) ? std::clamp(look.dofBlur, 0.0f, 1.0f) : 0.0f);
     glUniform2f(uComp_.focusUv, std::clamp(look.focusX, 0.0f, 1.0f), std::clamp(look.focusY, 0.0f, 1.0f));
 
@@ -2588,7 +3084,8 @@ bool FilmRenderer::captureStill(GLuint lutTex, int lutSize,
                   outW, outH,
                   float(frameCounter_ % 997),
                   /*rotDeg=*/0,
-                  /*allowStab=*/false);
+                  /*allowStab=*/false,
+                  /*isStillCapture=*/true);
 
     glFinish();
     outRgba.resize(size_t(outW) * size_t(outH) * 4);

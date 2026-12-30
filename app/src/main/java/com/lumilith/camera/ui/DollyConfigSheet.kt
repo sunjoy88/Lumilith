@@ -47,11 +47,12 @@ import java.util.Locale
 
 /**
  * In-viewfinder Dolly Zoom configuration bottom sheet (opened from the Video Mode Dolly gear icon).
- * Persists Start Zoom, End Zoom, Duration, and Ease Curve (defaulting to 1.0x -> 3.0x over 6.0s).
+ * Persists Start Zoom, End Zoom, Duration, and Ease Curve (defaulting to widest lens -> 3.0x over 3.5s).
  */
 @Composable
 fun DollyConfigSheet(
     initialConfig: DollyConfig,
+    defaultConfig: DollyConfig = DollyConfig(),
     onSave: (DollyConfig) -> Unit,
     onSaveAndRun: (DollyConfig) -> Unit,
     onDismiss: () -> Unit,
@@ -128,26 +129,52 @@ fun DollyConfigSheet(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF1E2228))
-                        .clickable(role = Role.Button) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            fromZoom = 1.0f
-                            toZoom = 3.0f
-                            durationS = 6.0f
-                            ease = DollyEase.EASE_IN_OUT
-                        }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "DEFAULT",
-                        color = K1000MutedInk,
-                        fontSize = 9.5.sp,
-                        fontFamily = JetBrainsMono,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF262116))
+                            .border(1.dp, K1000WarmAmber.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                            .clickable(role = Role.Button) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val oldFrom = fromZoom
+                                fromZoom = toZoom
+                                toZoom = oldFrom
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = "⇄ REV",
+                            color = K1000WarmAmber,
+                            fontSize = 9.5.sp,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF1E2228))
+                            .clickable(role = Role.Button) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                fromZoom = defaultConfig.fromZoom
+                                toZoom = defaultConfig.toZoom
+                                durationS = defaultConfig.durationS
+                                ease = defaultConfig.ease
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = "DEFAULT",
+                            color = K1000MutedInk,
+                            fontSize = 9.5.sp,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
 
